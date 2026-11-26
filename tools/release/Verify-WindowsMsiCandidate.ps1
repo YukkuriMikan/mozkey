@@ -1,5 +1,4 @@
-# Windows x64 / ARM64 unsigned MSI release rehearsal verifier. Reads MSI database and performs
-# admin extraction on a disposable GitHub-hosted runner; does not install MSI.
+# Verify an unsigned Windows MSI using its database and a temporary administrative image.
 # Emits a machine-readable evidence JSON and stages exactly one MSI candidate (no signing / public release).
 # This does not assert reproducibility, release readiness, or trusted origin.
 [CmdletBinding()]
@@ -127,13 +126,18 @@ foreach ($name in $mustContain) {
 $signature = Get-AuthenticodeSignature -LiteralPath $SourceMsi
 Assert-Condition ($signature.Status -eq [System.Management.Automation.SignatureStatus]::NotSigned) "Expected unsigned MSI before SignPath; status=$($signature.Status)"
 
-# Administrative extraction is NOT an installation; use a disposable runner temp.
-$scratch = Join-Path $env:RUNNER_TEMP ("mozkey-msi-candidate-" + [guid]::NewGuid().ToString('N'))
+$tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$scratch = Join-Path $tempRoot ("mozkey-msi-candidate-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch -ErrorAction Stop | Out-Null
 try {
+  # Windows Installer can reject paths traversing the bazel-bin junction.
+  $localMsi = Join-Path $scratch 'candidate.msi'
+  Copy-Item -LiteralPath $SourceMsi -Destination $localMsi -ErrorAction Stop
+  $originalHash = (Get-FileHash -LiteralPath $SourceMsi -Algorithm SHA256).Hash
+  $null = Assert-Sha $localMsi $originalHash
   $extract = Join-Path $scratch 'extracted'
   New-Item -ItemType Directory -Path $extract -ErrorAction Stop | Out-Null
-  $arguments = @('/a', ('"' + $SourceMsi + '"'), '/qn', ('TARGETDIR="' + $extract + '"'))
+  $arguments = @('/a', ('"' + $localMsi + '"'), '/qn', ('TARGETDIR="' + $extract + '"'))
   $process = Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -ArgumentList $arguments -Wait -PassThru
   Assert-Condition ($process.ExitCode -eq 0) "Administrative MSI extraction failed: $($process.ExitCode)"
   $llama = Find-UniqueExtracted $extract 'llama-server.exe'
@@ -168,8 +172,7 @@ try {
   Assert-Condition ($LASTEXITCODE -eq 0 -and $releaseName.Count -eq 1) 'Canonical artifact filename resolution failed'
   $dest = Join-Path $OutputDirectory $releaseName[0]
   Assert-Condition (-not (Test-Path -LiteralPath $dest)) "Release candidate already exists: $dest"
-  Copy-Item -LiteralPath $SourceMsi -Destination $dest -ErrorAction Stop
-  $originalHash = (Get-FileHash -LiteralPath $SourceMsi -Algorithm SHA256).Hash
+  Copy-Item -LiteralPath $localMsi -Destination $dest -ErrorAction Stop
   $stagedHash = Assert-Sha $dest $originalHash
   $identity = [ordered]@{
     status = 'UNSIGNED_CANDIDATE_NOT_FOR_RELEASE'

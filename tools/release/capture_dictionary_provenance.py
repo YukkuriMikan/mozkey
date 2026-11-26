@@ -13,7 +13,7 @@ import pathlib
 import subprocess
 import sys
 
-# Match current windows.yaml dictionary artifact inputs. Explicit roots, no globbing
+# Inventory the generated dictionary inputs used by the Windows build. Explicit roots, no globbing
 # across credentials, build outputs or the whole repository.
 ROOTS = (
     "src/data/dictionary_koyasi/generated",

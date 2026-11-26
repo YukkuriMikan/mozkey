@@ -78,30 +78,10 @@ class ReleaseContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c.check_contract(repo, '1.0.0')
 
-    def test_release_workflows_use_canonical_namer(self):
+    def test_msi_verifier_uses_canonical_namer(self):
         repo = pathlib.Path(__file__).resolve().parents[3]
-        windows = (repo / 'tools/release/Verify-WindowsMsiCandidate.ps1').read_text(encoding='utf-8')
-        windows_ci = (repo / '.github/workflows/windows-release-candidate.yml').read_text(encoding='utf-8')
-        self.assertIn('artifact_name.py', windows)
-        self.assertIn('steps.verify_msi.outputs.filename', windows_ci)
-        self.assertNotIn('Mozkey_v${ReleaseVersion}_${Architecture}.msi', windows)
-
-    def test_workflow_does_not_publish_or_sign(self):
-        workflow = (pathlib.Path(__file__).resolve().parents[3] /
-                    ".github/workflows/windows-release-candidate.yml").read_text(encoding="utf-8")
-        self.assertIn("contents: read", workflow)
-        self.assertIn("github.ref == 'refs/heads/main'", workflow)
-        self.assertIn("if-no-files-found: error", workflow)
-        self.assertNotIn("signpath/", workflow.lower())
-        self.assertNotIn("SIGNPATH_API_TOKEN", workflow)
-        self.assertNotIn("action-gh-release", workflow)
-        self.assertNotIn("contents: write", workflow)
-        self.assertNotIn("actions/cache@", workflow)
-        self.assertNotIn('windows-11-arm', workflow)
-        self.assertIn('windows-2025', workflow)
-        self.assertIn('TARGET_ARCH: x64', workflow)
-        self.assertNotIn('win_universal_installer', workflow)
-        self.assertIn('if-no-files-found: error', workflow)
+        verifier = (repo / 'tools/release/Verify-WindowsMsiCandidate.ps1').read_text(encoding='utf-8')
+        self.assertIn('artifact_name.py', verifier)
 
 
 if __name__ == "__main__":

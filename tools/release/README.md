@@ -1,29 +1,39 @@
-# Windows x64 release candidate
+# Verify the Windows x64 MSI locally
 
-The Windows x64 release candidate workflow produces a verified unsigned MSI on
-manual dispatch from `main` in `YukkuriMikan/YmKey`. Enter the release version
-from `src/version.bzl`. Changes to the release workflow or its tools also run
-the source-contract tests on pull requests.
+Build the MSI using the [Windows x64 instructions](../../docs/build_mozc_in_windows.md).
+Run these checks in PowerShell from the repository root. Set `$version` to the
+public version in `src/version.bzl`. The source identity check uses the current
+commit, the YmKey origin and a clean tracked working tree.
 
-The workflow checks the repository origin, Git revision and installer identity.
-A Windows runner generates the daily dictionary and records the SHA-256 hashes
-of its files. A second Windows runner checks those inputs, verifies the x64
-Zenz runtime and model, builds Qt and packages the MSI. The release job
-downloads checksum-verified build dependencies on each run.
+```powershell
+$version = '1.1.0'
+$revision = git rev-parse HEAD
+python -B tools/release/verify_source_contract.py --version $version --expected-sha $revision
+python -B -m unittest discover -s tools/release/tests -v
+python -B -m unittest discover -s tools/zenz_runtime -v
+python -B tools/zenz_runtime/runtime_lock.py check-windows-x64
+python -B tools/check_no_network_symbols.py
+python -B tools/check_no_network_imports.py --root src/bazel-bin
+python -B tools/check_no_network_strings.py --root src/bazel-bin
+```
 
-## Reviewing the candidate
+After the checks pass, verify the unsigned MSI. This command reads its product
+identity, extracts its payload into a temporary directory and verifies the
+architecture, runtime, model and license notices. The output directory must
+have room for the MSI, and the verifier expects a fresh candidate filename.
 
-The MSI verification step reads the installer database and extracts the package
-to verify the product identity, version, unsigned status, notices, PE architecture
-and pinned payload hashes. Download `Mozkey_vX.Y.Z_windows_x64.msi` and the
-verification evidence from the same run. Compare the MSI checksum and source
-revision with the candidate manifest. Run the release-tool tests locally with
-`python -B -m unittest discover -s tools/release/tests -v`.
+```powershell
+$out = Join-Path 'dist' $revision
+.\tools\release\Verify-WindowsMsiCandidate.ps1 `
+    -Repo . -SourceMsi 'src\bazel-bin\win32\installer\Mozc64.msi' `
+    -Architecture x64 -ReleaseVersion $version -SourceSha $revision `
+    -OutputDirectory $out -EvidenceDirectory $out
+```
 
-Before publishing, review the input provenance and licenses and test installation,
+The output directory contains `Mozkey_vX.Y.Z_windows_x64.msi` and
+`candidate-manifest.json` with its SHA-256 and source revision. Before
+publishing, review the input provenance and licenses and test installation,
 upgrade, Japanese input, Zenz operation and uninstallation on Windows x64.
-The evidence records dictionary integrity across jobs and the exact package
-bytes. Approval, signing decisions and publication are manual.
 
 ## Upstream release history
 

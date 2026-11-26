@@ -1,27 +1,7 @@
-# How to build Mozc in Windows
+# Build Mozkey locally on Windows x64
 
-<!-- disableFinding(LINK_RELATIVE_G3DOC) -->
-
-[![Windows](https://github.com/google/mozc/actions/workflows/windows.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/windows.yaml)
-
-## Summary
-
-If you are unsure about what the following commands do, please review the
-descriptions below to understand the operations before running them.
-
-```
-git clone https://github.com/google/mozc.git
-cd mozc\src
-
-python build_tools/update_deps.py
-python build_tools/build_qt.py --release --confirm_license
-bazelisk build package --config release_build
-
-python build_tools/open.py bazel-bin/win32/installer/Mozc64.msi
-```
-
-> [!TIP] You can also download `Mozc64.msi` from GitHub Actions. Check
-> [Build with GitHub Actions](#build-with-github-actions) for details.
+Run the following commands in PowerShell. The installer is written to
+`src/bazel-bin/win32/installer/Mozc64.msi`.
 
 ## Setup
 
@@ -37,18 +17,11 @@ Building Mozc on Windows requires the following software.
     with the following components.
     *   Windows 11 SDK
     *   MSVC v143 - VS 2022 C++ x64/x86 build tools (Latest)
-    *   MSVC v143 - VS 2022 C++ ARM64/ARM64EC build tools (Latest)
     *   C++ ATL for latest v143 build tools (x86 & x64)
-    *   C++ ATL for latest v143 build tools (ARM64/ARM64EC)
+*   Git for Windows, including Git Bash for preparing the dictionary.
 *   Python 3.12 or later.
 *   `.NET 6` or later (for `dotnet` command).
 *   [Bazelisk](https://github.com/bazelbuild/bazelisk)
-
-> [!TIP] The following Visual Studio components can be skipped if you do not
-> build Mozc for ARM64.
->
->  *   MSVC v143 - VS 2022 C++ ARM64/ARM64EC build tools (Latest)
->  *   C++ ATL for latest v143 build tools (ARM64/ARM64EC)
 
 > [!TIP] Visual Studio 2026 Community Edition is also supported to build Mozc.
 > When both VS 2022 and 2026 are installed, VS 2022 will be used.
@@ -59,8 +32,11 @@ Building Mozc on Windows requires the following software.
 ### Download the repository from GitHub
 
 ```
-git clone https://github.com/google/mozc.git
-cd mozc\src
+git clone https://github.com/YukkuriMikan/YmKey.git
+cd YmKey
+$env:PYTHONUTF8 = '1'
+.\tools\dictionary\prepare_daily_dictionary.ps1
+cd src
 ```
 
 Hereafter you can do all the operations without changing directory.
@@ -71,20 +47,14 @@ Hereafter you can do all the operations without changing directory.
 python build_tools/update_deps.py
 ```
 
-In this step, additional build dependencies will be downloaded, including:
-
-*   [LLVM 20.1.1](https://github.com/llvm/llvm-project/releases/tag/llvmorg-20.1.1)
-*   [MSYS2 2025-02-21](https://github.com/msys2/msys2-installer/releases/tag/2025-02-21)
-*   [Ninja 1.11.0](https://github.com/ninja-build/ninja/releases/tag/v1.11.0)
-*   [Qt 6.9.1](https://download.qt.io/archive/qt/6.8/6.8.0/submodules/qtbase-everywhere-src-6.9.1.tar.xz)
-*   [.NET tools](../dotnet-tools.json)
+The script retrieves the pinned Qt, LLVM, Ninja, MSYS2 and WiX dependencies.
 
 ## Build
 
 ### Build Qt
 
 ```
-python build_tools/build_qt.py --release --confirm_license
+python build_tools/build_qt.py --release --confirm_license --target_arch=x64
 ```
 
 If you would like to manually confirm the Qt license, omit the
@@ -96,7 +66,7 @@ Assuming `bazelisk` is in your `%PATH%`, run the following command to build Mozc
 for Windows.
 
 ```
-bazelisk build package --config release_build
+bazelisk --nowindows_enable_symlinks build --config=oss_windows --config=release_build --platforms=//:windows-x86_64 --noenable_runfiles //:package
 ```
 
 #### Install Mozc
@@ -118,82 +88,17 @@ start ms-settings:appsfeatures-app
 
 Then, uninstall `Mozc` from the list of installed applications.
 
-### Cross compilation
+## Local checks
 
-By default, `Mozc64.msi` is built for the host CPU architecture. To explicitly
-specify the target CPU architecture, specify build options as follows:
+From `src`, run the configuration and usage-statistics tests with their data
+files available through Bazel runfiles.
 
-#### To build x64 installer
-
-```
-python build_tools/build_qt.py --release --confirm_license --target_arch=x64
-bazelisk build package --config release_build --platforms=//:windows-x86_64
+```powershell
+bazelisk --nowindows_enable_symlinks test --config=oss_windows --config=release_build --enable_runfiles --test_output=errors //config:config_handler_test //config:stats_config_util_test
 ```
 
-#### To build ARM64 installer
-
-```
-python build_tools/build_qt.py --release --confirm_license --target_arch=arm64
-bazelisk build package --config release_build --platforms=//:windows-arm64
-```
-
-#### To build a universal installer for both X64 and ARM64
-
-```
-python build_tools/build_qt.py --release --confirm_license --target_arch=x64
-bazelisk build package --config release_build --platforms=//:windows-x86_64 --config win_universal_installer
-```
-
-## Bazel command examples
-
-### Bazel User Guide
-
-*   [Build programs with Bazel](https://bazel.build/run/build)
-*   [Commands and Options](https://bazel.build/docs/user-manual)
-*   [Write bazelrc configuration files](https://bazel.build/run/bazelrc)
-
-### Run all tests
-
-```
-bazelisk test ... --build_tests_only -c dbg
-```
-
-> [!NOTE] `...` means all targets under the current and subdirectories.
-
---------------------------------------------------------------------------------
-
-## Build with GitHub Actions
-
-GitHub Actions are already set up in
-[windows.yaml](../.github/workflows/windows.yaml). With that, you can build and
-install Mozc with your own commit as follows.
-
-1.  Fork https://github.com/google/mozc to your GitHub repository.
-2.  Push a new commit to your own fork.
-3.  Click "Actions" tab on your fork.
-4.  Wait until the action triggered by your commit succeeds.
-5.  Download `Mozc64.msi` from the action result page.
-6.  Install `Mozc64.msi`.
-
-Files on the GitHub Actions page remain available for up to 90 days.
-
-You can also find Mozc Installers for Windows in the google/mozc repository.
-Please keep in mind that Mozc is not an officially supported Google product,
-even if downloaded from https://github.com/google/mozc/.
-
-1.  Sign in GitHub.
-2.  Check
-    [recent successful Windows runs](https://github.com/google/mozc/actions/workflows/windows.yaml?query=is%3Asuccess)
-    in the google/mozc repository.
-3.  Find an action from the last 90 days and click it.
-4.  Download `Mozc64.msi` from the action result page if you are using 64-bit
-    Windows.
-
---------------------------------------------------------------------------------
-
-## Build with GYP (deprecated):
-
-⚠️ The GYP build is deprecated and no longer supported.
-
-Please check the previous version for more information.
-https://github.com/google/mozc/blob/3.33.6089/docs/build_mozc_in_windows.md#build-with-gyp-maintenance-mode
+To run the full Windows test suite, replace the two target labels with `//...`.
+If Buildifier is installed, run `buildifier -mode=diff -r .` from `src` to
+check Bazel file formatting. Run the MSI build command again before following
+the [local release checks](../tools/release/README.md) so that `bazel-bin`
+points to the release package.

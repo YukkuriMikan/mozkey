@@ -10,8 +10,7 @@ upstream revisions.  It does not update either platform by itself.
 
 ## Windows x64 integrity audit
 
-Run these commands from the repository root. Secure Offline Checks runs them
-in CI, and the release workflow checks the same pins before packaging.
+Run these commands locally from the repository root before packaging.
 
 ```powershell
 python tools/zenz_runtime/runtime_lock.py check-windows-x64

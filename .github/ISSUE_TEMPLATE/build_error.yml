@@ -11,8 +11,8 @@ body:
 
         報告前に、可能であれば以下を確認してください。
 
-        - このリポジトリの最新 CI 状態:
-          https://github.com/koyasi777/mozkey/actions
+        - Windows x64 のローカルビルド手順:
+          https://github.com/YukkuriMikan/YmKey/blob/main/docs/build_mozc_in_windows.md
         - このリポジトリの README / Release notes
         - Mozc 共通のビルドシステムに関する問題の場合は、upstream Mozc のビルド手順
 
