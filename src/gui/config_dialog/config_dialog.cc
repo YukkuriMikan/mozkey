@@ -875,17 +875,40 @@ ConfigDialog::ConfigDialog()
   EnableApplyButton();
 }
 
-bool ConfigDialog::SetConfig(const config::Config &config) {
-  if (!client_->CheckVersionOrRestartServer()) {
-    LOG(ERROR) << "CheckVersionOrRestartServer failed";
+bool ConfigDialog::SaveConfig(const config::Config &config) {
+  if (!saved_config_bytes_) {
+    QMessageBox::warning(this, windowTitle(), QStringLiteral(
+        "保存済みの設定を確認できません。設定画面を開き直してください。"));
     return false;
   }
 
+  config::Config latest;
+  if (!GetConfig(&latest)) {
+    QMessageBox::warning(this, windowTitle(), QStringLiteral(
+        "現在の設定を再取得できませんでした。保存は行われていません。"));
+    return false;
+  }
+  if (latest.SerializeAsString() != *saved_config_bytes_) {
+    QMessageBox::warning(this, windowTitle(), QStringLiteral(
+        "設定画面を開いた後に、保存済みの設定が変更されました。"
+        "\n変更内容の上書きを防ぐため、設定画面を開き直してください。"));
+    return false;
+  }
   if (!client_->SetConfig(config)) {
-    LOG(ERROR) << "SetConfig failed";
+    QMessageBox::critical(this, windowTitle(), tr("Failed to update config"));
     return false;
   }
-
+  // The server normalizes the settings and stamps them when it saves.
+  // Display the same snapshot that will be checked on the next Apply.
+  if (!GetConfig(&latest)) {
+    saved_config_bytes_.reset();
+    QMessageBox::warning(this, windowTitle(), QStringLiteral(
+        "設定は保存されました。保存結果を読み込めなかったため、"
+        "次の変更の前に設定画面を開き直してください。"));
+  } else {
+    saved_config_bytes_ = latest.SerializeAsString();
+    LoadConfig(latest);
+  }
   return true;
 }
 
@@ -908,8 +931,13 @@ void ConfigDialog::Reload() {
   if (!GetConfig(&config)) {
     QMessageBox::critical(this, windowTitle(),
                           tr("Failed to get current config values."));
+  } else {
+    saved_config_bytes_ = config.SerializeAsString();
   }
+  LoadConfig(config);
+}
 
+void ConfigDialog::LoadConfig(const config::Config &config) {
   const bool was_suppressed = suppress_apply_button_update_;
   suppress_apply_button_update_ = true;
   ConvertFromProto(config);
@@ -1055,26 +1083,10 @@ bool ConfigDialog::Update() {
       initial_zenz_live_correction_underline_color_ !=
           config.zenz_live_correction_underline_color();
 
-  // The dictionary tool saves Config independently.  Do not overwrite its
-  // newly saved external-dictionary paths (or other settings) from the stale
-  // snapshot on which this dialog's controls were originally based.
-  config::Config latest_config;
-  if (!GetConfig(&latest_config)) {
-    QMessageBox::warning(
-        this, windowTitle(),
-        QStringLiteral("現在の設定を再取得できませんでした。保存は行われていません。"));
-    return false;
-  }
-  if (latest_config.SerializeAsString() != base_config_.SerializeAsString()) {
-    QMessageBox::warning(
-        this, windowTitle(),
-        QStringLiteral("別のウィンドウで Mozkey の設定が更新されました。"
-                       "\n変更内容の上書きを防ぐため、設定画面を開き直してください。"));
-    return false;
-  }
-
-  if (!SetConfig(config)) {
-    QMessageBox::critical(this, windowTitle(), tr("Failed to update config"));
+#ifdef __APPLE__
+  const bool enable_startup = startupCheckBox->isChecked();
+#endif  // __APPLE__
+  if (!SaveConfig(config)) {
     return false;
   }
 
@@ -1175,7 +1187,8 @@ bool ConfigDialog::Update() {
 #endif  // _WIN32
 
 #ifdef __APPLE__
-  if (startupCheckBox->isChecked()) {
+  startupCheckBox->setChecked(enable_startup);
+  if (enable_startup) {
     if (!MacUtil::CheckPrelauncherLoginItemStatus()) {
       MacUtil::AddPrelauncherLoginItem();
     }
@@ -1186,7 +1199,6 @@ bool ConfigDialog::Update() {
   }
 #endif  // __APPLE__
 
-  base_config_ = config;
   RecordCurrentStateAsApplied();
   EnableApplyButton();
 

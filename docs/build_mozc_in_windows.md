@@ -97,7 +97,17 @@ files available through Bazel runfiles.
 bazelisk --nowindows_enable_symlinks test --config=oss_windows --config=release_build --enable_runfiles --test_output=errors //config:config_handler_test //config:stats_config_util_test
 ```
 
-To run the full Windows test suite, replace the two target labels with `//...`.
+To test the settings dialog with a temporary profile and an offscreen Qt
+window, run the following from `src`.
+
+```powershell
+$env:PATH = (Resolve-Path third_party/qt/bin).Path + ';' + $env:PATH
+$env:QT_PLUGIN_PATH = (Resolve-Path third_party/qt/plugins).Path
+bazelisk --nowindows_enable_symlinks test --config=oss_windows --config=release_build --noenable_runfiles --test_output=errors //gui/config_dialog:config_dialog_save_test
+```
+
+To run the default Windows test suite, replace the two configuration test
+labels in the first command with `//...`.
 If Buildifier is installed, run `buildifier -mode=diff -r .` from `src` to
 check Bazel file formatting. Run the MSI build command again before following
 the [local release checks](../tools/release/README.md) so that `bazel-bin`

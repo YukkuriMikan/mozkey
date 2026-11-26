@@ -289,6 +289,22 @@ mozc_cc_qt_library(
     ),
 )
 
+# The native Qt DLLs and platform plugin must be available to the test host.
+mozc_cc_test(
+    name = "config_dialog_save_test",
+    size = "small",
+    srcs = ["config_dialog_save_test.cc"],
+    env_inherit = ["PATH", "QT_PLUGIN_PATH"],
+    tags = ["manual"],
+    deps = [
+        ":config_dialog",
+        "//client",
+        "//client:client_mock",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+    ],
+)
+
 mozc_cc_qt_library(
     name = "config_dialog_main_lib",
     srcs = ["config_dialog_main.cc"],
