@@ -8,22 +8,23 @@ upstream revisions.  It does not update either platform by itself.
 **Authoritative current release pin:**
 `src/zenz_runtime/llama_runtime.lock.json`.
 
-## Read-only integrity audit
+## Windows x64 integrity audit
+
+Run these commands from the repository root. Secure Offline Checks runs them
+in CI, and the release workflow checks the same pins before packaging.
 
 ```powershell
-cd C:\Users\Makoto\dev\mozc
-python tools/zenz_runtime/runtime_lock.py check
-python -m unittest discover -s tools/zenz_runtime -p 'test_*.py' -v
+python tools/zenz_runtime/runtime_lock.py check-windows-x64
+python -B -m unittest discover -s tools/zenz_runtime -v
 ```
 
-The check verifies the tracked Windows x64/ARM64 executable hashes and PE
-architectures, tracked model hash, tracked tokenizer and dual-liveness patches,
-and the current pinned versions/hashes in Windows CI, Windows lifecycle audit,
-Windows contract and notices, and three macOS build/staging/package scripts plus
-macOS source README.  It is **read-only**, runs on any Python 3.10+ system, and
-needs no external packages.
+The check verifies the packaged x64 executable hash and PE architecture, the
+model hash, and the pin values in the Windows runtime contract and notices.
 
-## Updating llama.cpp in a future change
+## Upstream multi-platform runtime updates
+
+The following procedure uses the full upstream checkout, including its patched
+sources, signing references and platform-specific consumers.
 
 1. Use a **new branch** and audit an exact upstream release tag/40-character
    commit, security fixes, required tokenizer/dual-liveness patches, license and
@@ -64,11 +65,6 @@ needs no external packages.
    installed payload hashes, native process execution, firewall, upgrade and
    uninstall on dedicated runners.  Release ProductVersion/ProductCode and
    signature/notarization rules are independent controls and must be reviewed.
-
-The `Zenz runtime lock integrity (read-only)` GitHub workflow runs the same
-checks on each push/PR.  It does **not** mutate CI artifacts, MSI, PKG, Git, or
-installed software.  An upstream version upgrade is never automatically
-approved merely because the lock and staged hashes match.
 
 ## Scope boundaries
 

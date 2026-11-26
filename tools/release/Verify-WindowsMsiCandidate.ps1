@@ -190,7 +190,7 @@ try {
     source_sha = $SourceSha
     github_run_id = $env:GITHUB_RUN_ID
     github_run_attempt = $env:GITHUB_RUN_ATTEMPT
-    github_run_url = if ($env:GITHUB_RUN_ID) { "https://github.com/koyasi777/mozkey/actions/runs/$($env:GITHUB_RUN_ID)" } else { '' }
+    github_run_url = if ($env:GITHUB_RUN_ID) { "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$($env:GITHUB_RUN_ID)" } else { '' }
     unsigned_msi_name = [IO.Path]::GetFileName($dest)
     unsigned_msi_sha256 = $stagedHash
     unsigned_msi_size = (Get-Item -LiteralPath $dest).Length

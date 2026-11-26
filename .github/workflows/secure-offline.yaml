@@ -31,6 +31,12 @@ jobs:
           submodules: false
           persist-credentials: false
 
+      - name: Verify pinned Windows x64 Zenz runtime and model
+        run: python tools/zenz_runtime/runtime_lock.py check-windows-x64
+
+      - name: Test runtime verifier
+        run: python -B -m unittest discover -s tools/zenz_runtime -v
+
       - name: Check prohibited network symbols
         shell: pwsh
         run: |
@@ -81,6 +87,13 @@ jobs:
           submodules: false
           persist-credentials: false
 
+      - name: Prepare daily dictionary
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+          PYTHONIOENCODING: utf-8
+        run: ./tools/dictionary/prepare_daily_dictionary.ps1
+
       - name: Restore update_deps cache
         uses: actions/cache@v5
         with:
@@ -129,11 +142,6 @@ jobs:
         working-directory: .\src
         run: |
           python build_tools/build_qt.py --release --confirm_license
-
-      - name: Delete Qt src to save disk space
-        shell: cmd
-        working-directory: .\src
-        run: |
 
       - name: Prepare CRT redist directory expected by WiX
         shell: pwsh

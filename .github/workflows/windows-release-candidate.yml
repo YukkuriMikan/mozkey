@@ -1,8 +1,7 @@
-name: Windows release candidates (x64 / ARM64, unsigned)
+name: Windows x64 release candidate (unsigned)
 
 # Audited unsigned release candidates; no signing or automatic publication.
 # Pull requests execute contract tests only; MSI builds require dispatch from main.
-# Universal MSI remains supported by the regular Windows CI, NOT released here.
 on:
   pull_request:
     paths:
@@ -12,14 +11,6 @@ on:
     inputs:
       release_version:
         description: 'Exact public version in src/version.bzl (e.g. 1.0.0)'
-        type: string
-        required: true
-  # Reusable from the isolated SignPath TEST workflow. Existing dispatch and PR
-  # behavior stays unchanged; this workflow never signs its output.
-  workflow_call:
-    inputs:
-      release_version:
-        description: 'Exact release version for audited MSI candidates'
         type: string
         required: true
 
@@ -45,7 +36,7 @@ jobs:
         run: python3 -B -m unittest discover -s tools/release/tests -v
 
   prepare-dictionary:
-    name: Prepare one verified dictionary input for both architectures
+    name: Prepare verified dictionary inputs
     needs: source-contract-tests
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: windows-2025
@@ -105,26 +96,16 @@ jobs:
           retention-days: 30
 
   unsigned-candidate:
-    name: Build and validate unsigned ${{ matrix.arch }} MSI (manual main only)
+    name: Build and validate unsigned x64 MSI (manual main only)
     needs: [source-contract-tests, prepare-dictionary]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            runner: windows-2025
-            host_arch: AMD64
-          - arch: arm64
-            runner: windows-11-arm
-            host_arch: ARM64
-    runs-on: ${{ matrix.runner }}
+    runs-on: windows-2025
     timeout-minutes: 240
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: 'utf-8'
-      TARGET_ARCH: ${{ matrix.arch }}
-      EXPECTED_HOST_ARCH: ${{ matrix.host_arch }}
+      TARGET_ARCH: x64
+      EXPECTED_HOST_ARCH: AMD64
       EXPECTED_VERSION: ${{ inputs.release_version }}
       EXPECTED_SOURCE_SHA: ${{ github.sha }}
     steps:
@@ -147,10 +128,10 @@ jobs:
             --output "$env:RUNNER_TEMP/source-contract.json"
           if ($LASTEXITCODE -ne 0) { throw 'Source contract verification failed.' }
 
-      - name: Verify pinned Windows Zenz runtimes and model
+      - name: Verify pinned Windows x64 Zenz runtime and model
         shell: pwsh
         run: |
-          python tools/zenz_runtime/runtime_lock.py check
+          python tools/zenz_runtime/runtime_lock.py check-windows-x64
           if ($LASTEXITCODE -ne 0) { throw 'Zenz runtime lock verification failed.' }
 
       - name: Download exact dictionary inputs from this workflow run
@@ -186,9 +167,7 @@ jobs:
         shell: pwsh
         working-directory: src
         run: |
-          $qtArgs = @('build_tools/build_qt.py', '--release', '--confirm_license')
-          if ($env:TARGET_ARCH -eq 'arm64') { $qtArgs += '--target_arch=arm64' }
-          python @qtArgs
+          python build_tools/build_qt.py --release --confirm_license --target_arch=x64
           if ($LASTEXITCODE -ne 0) { throw 'Qt release build failed.' }
 
       - name: Free temporary Qt source space
@@ -209,12 +188,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ''
         run: |
-          if ($env:TARGET_ARCH -eq 'arm64') {
-            # Mirror the known-good native ARM64 command in windows.yaml.
-            bazelisk build package --config release_build --verbose_failures
-          } else {
-            bazelisk build --config oss_windows --config release_build package --verbose_failures
-          }
+          bazelisk build --config oss_windows --config release_build package --verbose_failures
           if ($LASTEXITCODE -ne 0) { throw "Windows $env:TARGET_ARCH MSI build failed." }
 
       - name: Validate release security source and compiled imports
@@ -231,15 +205,9 @@ jobs:
         shell: pwsh
         working-directory: src
         run: |
-          if ($env:TARGET_ARCH -eq 'arm64') {
-            bazelisk test --config release_build `
-              --test_output=errors `
-              //config:stats_config_util_test //config:config_handler_test
-          } else {
-            bazelisk test --config oss_windows --config release_build `
-              --test_output=errors `
-              //config:stats_config_util_test //config:config_handler_test
-          }
+          bazelisk test --config oss_windows --config release_build `
+            --test_output=errors `
+            //config:stats_config_util_test //config:config_handler_test
           if ($LASTEXITCODE -ne 0) { throw 'Offline configuration regression tests failed.' }
 
       - name: Verify MSI identity, architecture, Zenz hashes and stage candidate
@@ -270,7 +238,7 @@ jobs:
       - name: Upload verified unsigned MSI candidate (not a public release)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mozkey-unsigned-${{ matrix.arch }}-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          name: mozkey-unsigned-x64-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-unsigned/${{ steps.verify_msi.outputs.filename }}
           if-no-files-found: error
           retention-days: 14
@@ -279,7 +247,7 @@ jobs:
       - name: Upload architecture-specific verification evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mozkey-unsigned-${{ matrix.arch }}-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          name: mozkey-unsigned-x64-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/source-contract.json
             ${{ runner.temp }}/release-evidence/candidate-manifest.json

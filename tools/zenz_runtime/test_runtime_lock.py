@@ -177,6 +177,15 @@ class RuntimeLockTests(unittest.TestCase):
             model.write_bytes(b"altered")
             with self.assertRaisesRegex(rl.LockError, 'model SHA256 mismatch'):
                 rl.validate_assets(root, data)
+            model.write_bytes(b"GGUF test fixture")
+            (root / data["windows"]["arm64"]["path"]).unlink()
+            for asset in data["patches"].values():
+                (root / asset["file"]).unlink()
+            x64_assets = rl.validate_assets(root, data, windows_x64_only=True)
+            self.assertEqual([row.split(":")[0] for row in x64_assets], ["model", "windows_x64"])
+            model.write_bytes(b"altered")
+            with self.assertRaisesRegex(rl.LockError, 'model SHA256 mismatch'):
+                rl.validate_assets(root, data, windows_x64_only=True)
 
     def test_windows_workflow_pin_stale_detection(self):
         rule = next(r for r in rl.rules(self.data) if r.label == "Windows CI installed ARM64 expected SHA")

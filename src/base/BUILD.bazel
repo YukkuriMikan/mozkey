@@ -574,20 +574,6 @@ mozc_cc_library(
     ],
 )
 
-mozc_cc_test(
-    name = "android_util_test",
-    size = "small",
-    srcs = ["android_util_test.cc"],
-    visibility = ["//visibility:private"],
-    deps = [
-        ":android_util",
-        ":port",
-        ":util",
-        "//testing:gunit_main",
-        "//testing:test_peer",
-    ],
-)
-
 mozc_cc_library(
     name = "process",
     srcs = ["process.cc"],

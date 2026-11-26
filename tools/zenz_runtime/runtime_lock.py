@@ -91,16 +91,16 @@ def pe_machine(path: pathlib.Path) -> str:
         return f"0x{struct.unpack('<H', f.read(2))[0]:04X}"
 
 
-def validate_assets(root: pathlib.Path, data: dict) -> list[str]:
+def validate_assets(root: pathlib.Path, data: dict, *, windows_x64_only: bool = False) -> list[str]:
     out = []
-    for key, asset in (("tokenizer", data["patches"]["tokenizer"]),
-                       ("dual_liveness", data["patches"]["dual_liveness"]),
-                       ("model", {"file": data["model"]["windows_file"],
-                                  "sha256": data["model"]["sha256"]})):
+    assets = {} if windows_x64_only else dict(data["patches"])
+    assets["model"] = {"file": data["model"]["windows_file"], "sha256": data["model"]["sha256"]}
+    for key, asset in assets.items():
         h = sha256_file(root / asset["file"])
         require(h == asset["sha256"].upper(), f"{key} SHA256 mismatch: {h}")
         out.append(f"{key}: {h}")
-    for arch in ("x64", "arm64"):
+    architectures = ("x64",) if windows_x64_only else ("x64", "arm64")
+    for arch in architectures:
         a = data["windows"][arch]
         path = root / a["path"]
         h = sha256_file(path)
@@ -241,9 +241,11 @@ def apply_rules(content: str, group: list[Rule], write: bool) -> tuple[str, list
     return content, errors
 
 
-def validate_consumers(root: pathlib.Path, data: dict, write: bool) -> tuple[list[str], dict]:
+def validate_consumers(root: pathlib.Path, data: dict, write: bool, *, windows_x64_only: bool = False) -> tuple[list[str], dict]:
     groups: dict[str, list[Rule]] = {}
     for rule in rules(data):
+        if windows_x64_only and not rule.path.startswith("src/win32/installer/zenz_runtime/"):
+            continue
         groups.setdefault(rule.path, []).append(rule)
     errors: list[str] = []
     changes: dict[pathlib.Path, tuple[bytes, bytes]] = {}
@@ -269,7 +271,7 @@ def validate_consumers(root: pathlib.Path, data: dict, write: bool) -> tuple[lis
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("action", choices=("check", "sync"))
+    ap.add_argument("action", choices=("check", "check-windows-x64", "sync"))
     ap.add_argument("--repo", type=pathlib.Path, default=ROOT)
     ap.add_argument("--write", action="store_true", help="sync only: apply pinned-text changes")
     ap.add_argument("--diff", action="store_true", help="show sync diff; without --write files remain untouched")
@@ -277,21 +279,23 @@ def main(argv: list[str] | None = None) -> int:
     require(not ns.write or ns.action == "sync", "--write valid only with sync")
     root = ns.repo.resolve()
     data = read_lock(root)
+    windows_x64_only = ns.action == "check-windows-x64"
     print("===== MOZKEY ZENZ RUNTIME LOCK =====")
     print(f"Action={ns.action} Write={ns.write} Schema={data['schema_version']}")
     print("WindowsPin=" + data["windows"]["upstream"]["tag"] + "@" + data["windows"]["upstream"]["commit"])
-    print("macOSPin=" + data["macos"]["upstream"]["tag"] + "@" + data["macos"]["upstream"]["commit"])
+    if not windows_x64_only:
+        print("macOSPin=" + data["macos"]["upstream"]["tag"] + "@" + data["macos"]["upstream"]["commit"])
     # Refuse writes unless all referenced assets match the *new* lock.
     # During a future upgrade: replace tested candidate binaries, then update lock,
     # then sync.  No automatic download or unvalidated hash adoption.
-    assets = validate_assets(root, data)
+    assets = validate_assets(root, data, windows_x64_only=windows_x64_only)
     for row in assets:
         print("Verified=" + row)
-    problems, changes = validate_consumers(root, data, ns.action == "sync")
+    problems, changes = validate_consumers(root, data, ns.action == "sync", windows_x64_only=windows_x64_only)
     if problems:
         for issue in problems:
             print("DRIFT=" + issue, file=sys.stderr)
-        if ns.action == "check":
+        if ns.action != "sync":
             raise LockError(f"{len(problems)} pinned consumer(s) not synchronized")
         raise LockError(f"{len(problems)} structural problem(s), sync stopped")
     if ns.action == "sync":

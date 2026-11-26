@@ -17,7 +17,7 @@ from artifact_name import ReleaseTarget, artifact_name
 
 EXPECTED_ORIGIN = re.compile(
     r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
-    r"koyasi777/mozkey(?:\.git)?/?$", re.I
+    r"YukkuriMikan/YmKey(?:\.git)?/?$", re.I
 )
 EXPECTED_UPGRADE_CODE = "DD94B570-B5E2-4100-9D42-61930C611D8A"
 VERSION_KEYS = (
@@ -80,33 +80,27 @@ def check_contract(repo: pathlib.Path, requested_version: str) -> dict:
     lock = json.loads((repo / "src/zenz_runtime/llama_runtime.lock.json").read_text(encoding="utf-8-sig"))
     require(bool(re.fullmatch(r"[0-9a-fA-F]{64}", lock["model"]["sha256"])),
             "Missing pinned model hash")
-    for arch in ("x64", "arm64"):
-        require(bool(re.fullmatch(r"[0-9a-fA-F]{64}", lock["windows"][arch]["sha256"])),
-                f"Missing pinned Windows {arch} llama-server hash")
+    runtime = lock["windows"]["x64"]
+    require(bool(re.fullmatch(r"[0-9a-fA-F]{64}", runtime["sha256"])),
+            "Missing pinned Windows x64 llama-server hash")
     require(lock["model"]["windows_file"] ==
             "src/win32/installer/zenz_runtime/models/zenz-v3.2-small-Q5_K_M.gguf",
             "Pinned model path changed")
-    for arch in ("x64", "arm64"):
-        require(lock["windows"][arch]["path"] ==
-                f"src/win32/installer/zenz_runtime/{arch}/llama-server.exe",
-                f"Pinned {arch} runtime path changed")
-        require(lock["windows"][arch].get("pe_machine", "").lower() ==
-                {"x64": "0x8664", "arm64": "0xaa64"}[arch],
-                f"Pinned {arch} PE architecture changed")
+    require(runtime["path"] == "src/win32/installer/zenz_runtime/x64/llama-server.exe",
+            "Pinned x64 runtime path changed")
+    require(runtime.get("pe_machine", "").lower() == "0x8664",
+            "Pinned x64 PE architecture changed")
     return {
         "release_version": requested_version,
         "expected_release_filenames": {
             "windows_x64": artifact_name(requested_version, ReleaseTarget("windows", "x64", "msi")),
-            "windows_arm64": artifact_name(requested_version, ReleaseTarget("windows", "arm64", "msi")),
-            "macos_universal": artifact_name(requested_version, ReleaseTarget("macos", "universal", "pkg")),
         },
         "expected_msi_product_version": msi_version,
         "product_name": "Mozkey",
         "manufacturer": "koyasi777",
         "upgrade_code": EXPECTED_UPGRADE_CODE,
         "model_sha256": lock["model"]["sha256"].upper(),
-        "llama_x64_sha256": lock["windows"]["x64"]["sha256"].upper(),
-        "llama_arm64_sha256": lock["windows"]["arm64"]["sha256"].upper(),
+        "llama_x64_sha256": runtime["sha256"].upper(),
     }
 
 
