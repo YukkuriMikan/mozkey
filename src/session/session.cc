@@ -1726,20 +1726,10 @@ bool IsPureModifierKeyEvent(const commands::KeyEvent& key) {
   return true;
 }
 
-bool IsPureSpaceKey(const commands::KeyEvent& key) {
-  if (key.has_key_code()) {
-    return false;
-  }
-  if (key.modifier_keys_size() > 0) {
-    return false;
-  }
-  if (!key.has_special_key()) {
-    return false;
-  }
-  if (key.special_key() != commands::KeyEvent::SPACE) {
-    return false;
-  }
-  return true;
+bool IsPureSpaceKey(const commands::KeyEvent& key,
+                    uint32_t ignored_modifiers = 0) {
+  return !key.has_key_code() && key.special_key() == commands::KeyEvent::SPACE &&
+         (KeyEventUtil::GetModifiers(key) & ~ignored_modifiers) == 0;
 }
 
 // Set session state to the given state and also update related status.
@@ -2634,21 +2624,21 @@ bool Session::ResumeCommandSequence(commands::Command* command) {
   if (!resume.has_command_sequence_generation() ||
       resume.command_sequence_generation() != command_sequence_generation_ ||
       pending_command_sequence_.empty()) {
-    return IgnoreStaleDelayedLiveConversion(command);
+    return ConsumeWithCurrentPresentation(command);
   }
   if (!command_sequence_waits_for_reconversion_ &&
       context_->composer().GetQueryForConversion() !=
           pending_command_sequence_key_) {
     pending_command_sequence_.clear();
     pending_command_sequence_key_.clear();
-    return IgnoreStaleDelayedLiveConversion(command);
+    return ConsumeWithCurrentPresentation(command);
   }
   if (command_sequence_waits_for_reconversion_) {
     // Never resume client reconversion until TSF has made a real preedit.
     if (context_->state() != ImeContext::CONVERSION) {
       pending_command_sequence_.clear();
       command_sequence_waits_for_reconversion_ = false;
-      return IgnoreStaleDelayedLiveConversion(command);
+      return ConsumeWithCurrentPresentation(command);
     }
   }
   keymap::CommandSequence remaining = std::move(pending_command_sequence_);
@@ -3229,6 +3219,14 @@ bool Session::SendKeyConversionState(commands::Command* command) {
   const bool live_keymap_active = live_conversion_active_ &&
       live_conversion_from_composition_ &&
       context_->GetConfig().use_live_conversion();
+  // Space can arrive just after the timer displays the first candidate. Keep
+  // that presentation for this press, including any visible Zenz correction.
+  if (live_keymap_active && suppress_first_live_space_ && !is_prediction &&
+      IsPureSpaceKey(command->input().key(), commands::KeyEvent::CAPS) &&
+      !HasDeferredZenzLivePresentation()) {
+    suppress_first_live_space_ = false;
+    return ConsumeWithCurrentPresentation(command);
+  }
   const bool zenz_visible = HasVisibleZenzLiveCorrection();
   bool specialized_override = false;
   bool result = false;
@@ -4386,6 +4384,7 @@ void Session::CancelPendingLiveConversion() {
 void Session::ClearLiveConversionState() {
   ++live_conversion_generation_;
 
+  suppress_first_live_space_ = false;
   live_conversion_active_ = false;
 
   live_conversion_from_composition_ = false;
@@ -4696,6 +4695,7 @@ bool Session::MaybeStartLiveConversionInternal(
   context_->set_state(ImeContext::CONVERSION);
   live_conversion_active_ = true;
   live_conversion_from_composition_ = true;
+  suppress_first_live_space_ = true;
 
   // Keep the candidate list visible internally so that the Windows renderer is
   // updated.
@@ -5425,7 +5425,7 @@ bool Session::MaybeScheduleLiveConversion(
   return true;
 }
 
-bool Session::IgnoreStaleDelayedLiveConversion(commands::Command* command) {
+bool Session::ConsumeWithCurrentPresentation(commands::Command* command) {
   command->mutable_output()->set_consumed(true);
 
   // Synthetic Zenz preedit is not the converter's PopOutput. Re-emitting
@@ -5484,27 +5484,27 @@ bool Session::ApplyDelayedLiveConversion(commands::Command* command) {
       command->input().command();
 
   if (!live_conversion_pending_) {
-    return IgnoreStaleDelayedLiveConversion(command);
+    return ConsumeWithCurrentPresentation(command);
   }
 
   if (!session_command.has_live_conversion_generation() ||
       session_command.live_conversion_generation() !=
           pending_live_conversion_generation_) {
-    return IgnoreStaleDelayedLiveConversion(command);
+    return ConsumeWithCurrentPresentation(command);
   }
 
   if (!session_command.has_live_conversion_key() ||
       session_command.live_conversion_key() != pending_live_conversion_key_) {
-    return IgnoreStaleDelayedLiveConversion(command);
+    return ConsumeWithCurrentPresentation(command);
   }
 
   if (context_->state() != ImeContext::COMPOSITION) {
-    return IgnoreStaleDelayedLiveConversion(command);
+    return ConsumeWithCurrentPresentation(command);
   }
 
   const std::string current_key = context_->composer().GetQueryForConversion();
   if (current_key != pending_live_conversion_key_) {
-    return IgnoreStaleDelayedLiveConversion(command);
+    return ConsumeWithCurrentPresentation(command);
   }
 
   const size_t length = context_->composer().GetLength();
@@ -7402,6 +7402,7 @@ bool Session::ForceZenzLiveCorrection(
   ClearZenzLiveCorrectionState();
   live_conversion_active_ = true;
   live_conversion_from_composition_ = originally_live_composition;
+  suppress_first_live_space_ = false;
   live_conversion_key_ = key;
   live_conversion_preedit_ = context_->composer().GetStringForPreedit();
   live_conversion_value_ = mozc_value;
@@ -7822,7 +7823,7 @@ bool Session::ApplyZenzLiveCorrection(commands::Command* command) {
 
   if (!IsCurrentZenzLiveCorrectionCallback(*command)) {
     ZenzDebugOutput("[zenz] stale zenz callback");
-    return IgnoreStaleDelayedLiveConversion(command);
+    return ConsumeWithCurrentPresentation(command);
   }
 
   return AdvancePendingZenzLiveCorrection(
@@ -9660,7 +9661,7 @@ bool Session::CommitFirstSuggestion(commands::Command* command) {
     // the hidden live converter's candidate list. Re-arm delayed conversion
     // because this key response replaces the previous callback on some TSF
     // clients.
-    const bool output_ok = IgnoreStaleDelayedLiveConversion(command);
+    const bool output_ok = ConsumeWithCurrentPresentation(command);
     if (output_ok && live_conversion_pending_) {
       AttachDelayedLiveConversionCallback(command);
     }
@@ -10188,9 +10189,8 @@ bool Session::AttachLiveConversionSuggestionCandidateWindow(
     return false;
   }
 
-  // Live conversion intentionally keeps the real converter in CONVERSION state
-  // so that Space/Down can enter the normal conversion candidate list with a
-  // single key press.  EngineConverter::Suggest(), however, is defined only for
+  // Live conversion keeps the real converter in CONVERSION so candidate
+  // navigation can reuse its list. EngineConverter::Suggest() is defined only for
   // COMPOSITION/SUGGESTION states and resets converter state while generating
   // candidates.  Build the passive suggestion window on a cloned context and
   // copy only candidate_window to the live-conversion output.  The real

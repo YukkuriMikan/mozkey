@@ -233,6 +233,53 @@ TEST_F(SessionRegressionTest,
   }
 }
 
+TEST_F(SessionRegressionTest, SpaceOnEitherSideOfLiveConversionCallback) {
+  for (const bool timer_first : {false, true}) {
+    SCOPED_TRACE(timer_first);
+    ResetSession();
+    InitSessionToPrecomposition(session_.get());
+    config::Config config = config::ConfigHandler::GetCopiedConfig();
+    config.set_use_live_conversion(true);
+    config.set_use_zenz_live_correction(false);
+    config.set_live_conversion_delay_msec(228);
+    session_->SetConfig(config);
+
+    commands::Command command;
+    InsertCharacterChars("kanji", &command);
+    ASSERT_TRUE(command.output().live_conversion_pending());
+    commands::Command callback;
+    callback.mutable_input()->set_type(commands::Input::SEND_COMMAND);
+    *callback.mutable_input()->mutable_command() =
+        command.output().callback().session_command();
+    ASSERT_EQ(callback.input().command().type(),
+              commands::SessionCommand::APPLY_LIVE_CONVERSION);
+
+    if (timer_first) {
+      ASSERT_TRUE(session_->SendCommand(&callback));
+      ASSERT_TRUE(callback.output().live_conversion());
+      const std::string displayed = GetComposition(callback);
+      ASSERT_FALSE(displayed.empty());
+      ASSERT_TRUE(SendKey("Caps Space", &command));
+      EXPECT_TRUE(command.output().consumed());
+      EXPECT_TRUE(command.output().live_conversion());
+      EXPECT_EQ(GetComposition(command), displayed);
+      // A repeated timer notification must not suppress another Space.
+      callback.clear_output();
+      ASSERT_TRUE(session_->SendCommand(&callback));
+      EXPECT_EQ(GetComposition(callback), displayed);
+    }
+    ASSERT_TRUE(SendKey("Space", &command));
+    EXPECT_TRUE(command.output().consumed());
+    EXPECT_FALSE(command.output().live_conversion());
+    EXPECT_EQ(session_->context().state(), session::ImeContext::CONVERSION);
+    const std::string manual_result = GetComposition(command);
+    callback.clear_output();
+    ASSERT_TRUE(session_->SendCommand(&callback));
+    EXPECT_EQ(GetComposition(callback), manual_result);
+    EXPECT_FALSE(callback.output().live_conversion());
+  }
+}
+
 // Issue #468: an explicit conversion must supersede an older live timer.
 TEST_F(SessionRegressionTest,
        PendingLiveConversionCannotOverwriteExplicitTransliteration) {

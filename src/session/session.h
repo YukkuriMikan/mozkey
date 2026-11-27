@@ -350,6 +350,9 @@ class Session {
   // composition (including a pending live-conversion request).
   bool live_conversion_from_composition_ = false;
 
+  // Set once per automatic conversion. Only a real Space press spends it.
+  bool suppress_first_live_space_ = false;
+
   // An explicit Zenz conversion is accepted when the next ordinary text key
   // starts a new composition. Automatic Zenz corrections keep live editing.
   // Keep this intent independent of pending asynchronous Zenz state: a failed
@@ -746,7 +749,7 @@ class Session {
       mozc::commands::Command* command,
       PassiveSuggestionSnapshot* held_suggestion = nullptr);
   bool ApplyDelayedLiveConversion(mozc::commands::Command* command);
-  bool IgnoreStaleDelayedLiveConversion(mozc::commands::Command* command);
+  bool ConsumeWithCurrentPresentation(mozc::commands::Command* command);
   void CancelPendingLiveConversion();
   void ClearLiveConversionState();
   void CancelLiveConversionForEditing();

@@ -527,7 +527,7 @@ Windows 版では、**Mozkey プロパティ →「辞書」タブ → 最下部
 
 ### ライブ変換
 
-ライブ変換を有効にすると、スペースキーを押さなくても、入力中の未確定文字列が自動で変換されます。
+ライブ変換を有効にすると、スペースキーを押さなくても、入力中の未確定文字列が自動で変換されます。自動変換が表示された後は、最初の Space でその候補を維持し、2回目からキー設定どおりに候補を操作できます。変換結果が表示される前の Space は通常どおり手動変換を開始します。
 
 入力途中の不要な中間変換表示を抑えるため、この fork では文字入力後に短い設定可能なデバウンス時間を挟んでからライブ変換を実行します。`に`、`を`、`が` のような助詞として使われやすい入力を誤って漢字化しないように、デフォルトでは 1 文字だけの未確定文字列ではライブ変換を行いません。ライブ変換を開始する最小文字数は設定画面から変更できます。
 
@@ -571,7 +571,7 @@ Windows 版では、**Mozkey プロパティ →「辞書」タブ → 最下部
 
 「郵便番号変換」が有効な場合、`100-0001` のような従来のハイフン付き郵便番号に加えて、`1000001` のような**ハイフンなし7桁**からも住所候補（例：`東京都千代田区千代田`）を取得できます。全角数字で入力した場合も、変換用のキーを正規化して扱います。既存のハイフン付き郵便番号辞書を検索時に参照する方式で、住所エントリを二重登録するものではありません。
 
-**ライブ変換ON**では、7桁の数字部分を含む変換文節について、数字表記を第1候補に保ち、住所は後続候補として残します。単独の郵便番号 `1000001` がすでにライブ変換されていれば、キー設定で `ConvertNext` に割り当てたキー（標準では Space）を押すと、候補を再生成せず次の候補へ進めます。住所が次候補に並んでいれば、その操作で住所を選択できます。候補順位は辞書・履歴などの影響を受けるため、住所が必ず第2候補になるとは限りません。`きょうは1000001です` のような文章内でも、周囲の日本語のライブ変換を継続しつつ数字表記を優先します。文節をまたぐ場合は、通常の文節選択操作で対象の郵便番号文節に移動してください。
+**ライブ変換ON**では、7桁の数字部分を含む変換文節について、数字表記を第1候補に保ち、住所は後続候補として残します。単独の郵便番号 `1000001` がすでにライブ変換されていれば、キー設定で `ConvertNext` に割り当てたキー（標準では Space）を押すと、候補を再生成せず次の候補へ進めます。標準の Space では1回目で数字表記を保ち、2回目で次の候補へ進みます。候補順位は辞書・履歴などの影響を受けるため、住所が必ず第2候補になるとは限りません。`きょうは1000001です` のような文章内でも、周囲の日本語のライブ変換を継続しつつ数字表記を優先します。文節をまたぐ場合は、通常の文節選択操作で対象の郵便番号文節に移動してください。
 
 **ライブ変換OFF**では、数字表記を第1候補へ強制移動せず、従来の辞書・学習履歴による候補順位を維持します。「郵便番号変換」をOFFにすると、ハイフンなし郵便番号の住所エイリアスと専用の候補順位制御は適用しません。
 
@@ -703,7 +703,7 @@ Zenz feedback の自動ブロックは、通常却下回数だけではなく拒
 
 Zenz feedback TSV は、完全な読み key、完全な補正 value、粗い非可逆 context class からなる full-sequence 単位に限定します。segment-local や lexical-unit の feedback は保存しません。accepted Zenz 補正は **C が ON** でプライバシー保護や通常履歴設定の条件を満たす場合、明示的確定の同じ commit 点で Mozc user history へ外部変換結果として即時学習されます。これは **A の ON/OFF とは独立した** Mozc-history 経路であり、Zenz feedback store の追加 record ではありません。この generalized learning では in-process の可逆履歴ハンドルを保持し、短い取り消し可能期間内に `Revert` または実行可能な `Undo` が成立すると、辞書タブの学習削除設定に従って直前の学習を取り消すか保持します。`CancelLastLearning` は設定にかかわらず取り消しを要求します。次の実テキスト入力や `ResetContext` / `IMEOff` などで期間が閉じた後は学習を保持します。exact TSV の `accepted` / `accepted_rollback` と generalized Mozc-history の revert は別々の仕組みです。また、この rollback は process 内の短い取り消し窓を対象とするもので、crash や process termination をまたぐ durable transaction / ACID rollback ではありません。局所学習では、まず直前の通常 Mozc ライブ変換で既知の文節境界を優先し、ユーザー履歴を参照しない固定境界再評価で accepted surface を正確に再現できるか確認します。その境界で説明できない範囲だけ Mozc native の再文節化と forward verification を行い、accepted surface を説明する境界・読みの経路が一意に検証できる場合だけ、その推定境界を局所学習に使います。複数の境界解釈が成立する範囲や安全に解決できない aggregate は、推定境界を学習せず非学習の barrier として扱います。その前後に独立して安全な lexical island があれば、そこは別々に学習できます。句読点などの非学習単位も lexical island の区切りとして扱い、その区切りをまたぐ境界履歴は作りません。Zenz が実際に変更したことを最終的な key/value 対応で確認できる語彙単位だけを強い選択履歴として扱います。安全な structured / local commit が1件でも成立した場合は、同じ accepted result を全文単位で重ねて Mozc history に学習しません。一方、安全な projected / local evidence を1件も commit できなかった場合は、曖昧な局所境界を捏造せず、別経路として exact accepted result の full-sequence Mozc-history fallback を試みます。Zenz feedback store 側の full-sequence accepted record はこの局所境界判定とは別に保持されます。privacy / password gate に該当する入力は、この Mozc-history 学習自体の対象外です。
 
-特に Space は、表示中の Zenz 補正を確定せず、元の Mozc 変換結果へ戻す操作です。deferred 表示でまだ Zenz の応答待ちの場合は、最初の Space でその時点の Mozc 変換結果を表示しますが、候補は次へ進めません。すでに Zenz 補正が表示されている場合も、Space で補正前の Mozc 変換結果へ戻し、候補ウィンドウはまだ開きません。**通常変換から手動 Zenz 補正を実行した場合**は、戻した Mozc 変換結果を次の文字入力で確定し、新しい入力を開始します。一方、**元々自動ライブ変換から移行した場合**は、Space 後も同じ未確定入力を編集・継続できます。さらに Space を押した場合は、通常変換の候補移動操作へ進みます。
+自動ライブ変換で Zenz 補正が表示された場合も、最初の Space は表示を維持します。次の Space（手動 Zenz 補正では最初の Space）で、元の Mozc 変換結果へ戻せます。deferred 表示でまだ Zenz の応答待ちの場合は、最初の Space でその時点の Mozc 変換結果を表示しますが、候補は次へ進めません。すでに Zenz 補正が表示されている場合も、Space で補正前の Mozc 変換結果へ戻し、候補ウィンドウはまだ開きません。**通常変換から手動 Zenz 補正を実行した場合**は、戻した Mozc 変換結果を次の文字入力で確定し、新しい入力を開始します。一方、**元々自動ライブ変換から移行した場合**は、Space 後も同じ未確定入力を編集・継続できます。さらに Space を押した場合は、通常変換の候補移動操作へ進みます。
 
 Zenz feedback の再利用方法は、単文節と複数文節で異なります。
 
@@ -1807,6 +1807,7 @@ For example:
 - Romaji-table ellipsis rules such as `v. -> …` or `v, -> ‥` keep the visible live-converted prefix instead of falling back to raw kana
 - When Shift-based ASCII input starts, the visible live conversion result is committed first, and then ASCII input begins
 - Pressing Backspace or Delete updates the live conversion result immediately
+- After an automatic conversion appears, the first plain Space keeps the displayed result. The next Space follows the keymap. Pressing Space before the result appears starts manual conversion as usual.
 - Pressing Enter commits the current live conversion result
 
 By default, live conversion shows a small ruby-like overlay window near the preedit text so that the original reading remains visible while the converted text is shown. On Windows/macOS, the overlay can instead be fixed to a position on the active screen.
@@ -1817,7 +1818,7 @@ The live conversion feature can be enabled or disabled from the config dialog. T
 
 When **Postal code conversion** is enabled, a seven-digit input such as `1000001` can produce the corresponding address candidate (for example, `東京都千代田区千代田`) without typing the hyphen in `100-0001`. Full-width digit input is normalized for conversion. Mozkey reuses the existing hyphenated postal-code dictionary entries at lookup time instead of duplicating the address data.
 
-With **live conversion ON**, the numeric literal remains the first candidate for the postal-code segment, while the address remains available as a subsequent candidate. For a standalone `1000001` that has already undergone live conversion, a key assigned to `ConvertNext` (Space in the standard keymap) advances through the **existing candidate list without rebuilding it**. If the address is next, it is selected on that keypress; its exact position may vary with other candidates and user history. Postal codes embedded in Japanese sentences can retain their numeric form while surrounding text continues to convert; use the normal segment-navigation keys when needed. With **live conversion OFF**, the original dictionary/history ranking is preserved rather than forcing the numeric candidate first.
+With **live conversion ON**, the numeric literal remains the first candidate for the postal-code segment, while the address remains available as a subsequent candidate. For a standalone `1000001` that has already undergone live conversion, a key assigned to `ConvertNext` (Space in the standard keymap) advances through the **existing candidate list without rebuilding it**. With the standard Space binding, the first press keeps the digits and the second selects the next candidate. The position of the address can vary with other candidates and user history. Postal codes embedded in Japanese sentences can retain their numeric form while surrounding text continues to convert; use the normal segment-navigation keys when needed. With **live conversion OFF**, the original dictionary/history ranking is preserved rather than forcing the numeric candidate first.
 
 Disabling **Postal code conversion** disables the hyphenless address alias and its special numeric-first ranking. To avoid interpreting parts of ASCII-alphanumeric identifiers as postal codes, the alias is suppressed in inputs such as `ID1000000`, `1000000ABC`, and `1231000000`. This boundary check covers ASCII letters and digits; it is not a general identifier parser for all punctuation or Unicode alphanumeric forms. This `ConvertNext` behavior describes ordinary Mozc live conversion. The separate Zenz-to-Mozc revert behavior may check for physical Space, so remapping `ConvertNext` to another key does not guarantee identical behavior while a Zenz correction is visible.
 
@@ -2149,8 +2150,7 @@ The Zenz feedback store keeps its accepted full-sequence record independently of
 this local-boundary decision. Privacy and password gates still exclude the input
 from this Mozc-history learning path.
 
-Space is treated specifically as a candidate-change operation, not as a plain
-cancel back into the live-conversion composition. If deferred presentation is
+After automatic live conversion displays a Zenz correction, the first Space keeps it visible. The next Space runs the usual candidate-change action. Manual Zenz correction uses its usual binding on the first press. If deferred presentation is
 still waiting for Zenz, the first Space reveals the current normal Mozc
 conversion result without advancing to the next candidate. When Space is pressed
 while a Zenz correction is already visible, Mozkey restores the underlying Mozc

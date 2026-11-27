@@ -353,6 +353,27 @@ bool TestSendKey(const absl::string_view key, Session* session,
   return session->TestSendKey(command);
 }
 
+void ExpectFirstLiveSpaceIgnored(Session* session,
+                                 const commands::Output& visible) {
+  ASSERT_TRUE(visible.live_conversion());
+  ASSERT_TRUE(visible.has_preedit());
+  commands::Command space;
+  ASSERT_TRUE(TestSendKey("Space", session, &space));
+  ASSERT_TRUE(space.output().consumed());
+  ASSERT_TRUE(SendKey("Space", session, &space));
+  const commands::Output& output = space.output();
+  EXPECT_TRUE(output.consumed());
+  EXPECT_TRUE(output.live_conversion());
+  EXPECT_FALSE(output.has_result());
+  EXPECT_EQ(output.preedit().SerializeAsString(),
+            visible.preedit().SerializeAsString());
+  EXPECT_EQ(output.has_candidate_window(), visible.has_candidate_window());
+  EXPECT_EQ(output.candidate_window().SerializeAsString(),
+            visible.candidate_window().SerializeAsString());
+  EXPECT_EQ(output.zenz_live_correction_applied(),
+            visible.zenz_live_correction_applied());
+}
+
 bool TestSendKeyWithMode(const absl::string_view key,
                          commands::CompositionMode mode, Session* session,
                          commands::Command* command) {
@@ -5450,7 +5471,7 @@ TEST_F(SessionTest, LiveConversionPreservesClientContext) {
   EXPECT_TRUE(command.output().live_conversion());
 }
 
-TEST_F(SessionTest, PostalLiveFirstSpaceSelectsExistingAddressCandidate) {
+TEST_F(SessionTest, PostalLiveSecondSpaceSelectsExistingAddressCandidate) {
   for (const char* key : {"1000001", "100-0001"}) {
     SCOPED_TRACE(key);
     MockEngine engine;
@@ -5493,6 +5514,7 @@ TEST_F(SessionTest, PostalLiveFirstSpaceSelectsExistingAddressCandidate) {
     Mock::VerifyAndClearExpectations(backend.get());
     EXPECT_CALL(*backend, StartConversion(_, _)).Times(0);
 
+    ExpectFirstLiveSpaceIgnored(&session, command.output());
     command.Clear();
     ASSERT_TRUE(SendSpecialKey(commands::KeyEvent::SPACE, &session, &command));
     EXPECT_TRUE(command.output().consumed());
@@ -5621,6 +5643,7 @@ TEST_F(SessionTest, PostalLiveSentenceKeepsZipCandidatesWithoutReconversion) {
 
   // Space uses the existing segments, instead of rebuilding the candidate
   // list. Candidate movement is normally local to the focused segment.
+  ExpectFirstLiveSpaceIgnored(&session, command.output());
   command.Clear();
   ASSERT_TRUE(SendSpecialKey(commands::KeyEvent::SPACE, &session, &command));
   EXPECT_FALSE(session_peer.live_conversion_active_());
@@ -6524,6 +6547,7 @@ TEST_F(SessionTest, LiveConversionAttachesPassiveSuggestionCandidateWindow) {
   EXPECT_CALL(*converter, StartPredictionWithPreviousSuggestion(_, _, _))
       .Times(0);
 
+  ExpectFirstLiveSpaceIgnored(&session, command.output());
   command.Clear();
   EXPECT_TRUE(SendSpecialKey(commands::KeyEvent::SPACE, &session, &command));
   EXPECT_FALSE(session_peer.live_conversion_active_());
@@ -8120,6 +8144,7 @@ TEST_F(SessionTest, SpaceDuringLiveConversionKeepsNormalCandidateNavigation) {
   EXPECT_CALL(*converter, StartPredictionWithPreviousSuggestion(_, _, _))
       .Times(0);
 
+  ExpectFirstLiveSpaceIgnored(&session, command.output());
   command.Clear();
   EXPECT_TRUE(SendSpecialKey(commands::KeyEvent::SPACE, &session, &command));
 
@@ -19701,6 +19726,7 @@ TEST_F(SessionTest, ActualLiveInputZenzReplyRevertThenPhysicalBackspace) {
     ASSERT_TRUE(command.output().zenz_live_correction_applied());
     EXPECT_PREEDIT("亜衣", command);
 
+    ExpectFirstLiveSpaceIgnored(&session, command.output());
     ASSERT_TRUE(SendKey("Space", &session, &command));
     EXPECT_TRUE(command.output().consumed());
     EXPECT_FALSE(command.output().zenz_live_correction_applied());
@@ -20347,6 +20373,7 @@ TEST_F(SessionTest, ActualLiveInputZenzRevertThenContinuedTyping) {
     ASSERT_TRUE(command.output().zenz_live_correction_applied());
     EXPECT_PREEDIT("亜衣", command);
 
+    ExpectFirstLiveSpaceIgnored(&session, command.output());
     ASSERT_TRUE(SendKey("Space", &session, &command));
     ASSERT_EQ(session.context().state(), ImeContext::CONVERSION);
     ASSERT_TRUE(peer.live_conversion_active_());
@@ -20431,6 +20458,7 @@ TEST_F(SessionTest, ActualLiveZenzRevertThenEnterEscapeOrSecondSpace) {
       command.Clear();
       ASSERT_TRUE(peer.ApplyZenzLiveCorrectionResult(response, &command));
       EXPECT_PREEDIT("亜衣", command);
+      ExpectFirstLiveSpaceIgnored(&session, command.output());
       ASSERT_TRUE(SendKey("Space", &session, &command));
       ASSERT_TRUE(peer.live_conversion_active_());
       ASSERT_TRUE(peer.live_conversion_from_composition_());
@@ -20501,7 +20529,8 @@ TEST_F(SessionTest, ActualManualZenzAfterExplicitNormalConversionStaysNormal) {
   ASSERT_TRUE(peer.live_conversion_from_composition_());
   Mock::VerifyAndClearExpectations(converter.get());
 
-  // Plain Space in live Mozc conversion enters ordinary candidate selection.
+  // After the first Space, the next press enters ordinary candidate selection.
+  ExpectFirstLiveSpaceIgnored(&session, command.output());
   ASSERT_TRUE(SendKey("Space", &session, &command));
   ASSERT_EQ(session.context().state(), ImeContext::CONVERSION);
   ASSERT_FALSE(peer.live_conversion_active_());
@@ -20597,6 +20626,7 @@ TEST_F(SessionTest, ActualLiveStaleZenzCallbackAfterVisibleReplyAndRevert) {
     EXPECT_TRUE(command.output().zenz_live_correction_applied());
     EXPECT_PREEDIT("亜衣", command);
 
+    ExpectFirstLiveSpaceIgnored(&session, command.output());
     ASSERT_TRUE(SendKey("Space", &session, &command));
     ASSERT_TRUE(peer.live_conversion_active_());
     EXPECT_PREEDIT("愛", command);
@@ -20684,6 +20714,7 @@ TEST_F(SessionTest, ActualLiveOldZenzCallbackAfterContinuedTyping) {
     response.value = "亜衣";
     command.Clear();
     ASSERT_TRUE(peer.ApplyZenzLiveCorrectionResult(response, &command));
+    ExpectFirstLiveSpaceIgnored(&session, command.output());
     ASSERT_TRUE(SendKey("Space", &session, &command));
     ASSERT_TRUE(peer.live_conversion_active_());
     InsertCharacterString("う", "u", &session, &command);
