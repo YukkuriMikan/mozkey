@@ -461,6 +461,7 @@ mozc_cc_test(
         ":ime_context",
         ":keymap",
         ":session",
+        "//base:clock_mock",
         "//base:system_util",
         "//base:vlog",
         "//base/strings:assign",

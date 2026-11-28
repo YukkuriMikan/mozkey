@@ -334,6 +334,15 @@ class Session {
 
   std::unique_ptr<ImeContext> context_;
 
+  // Keep the fallback out of ImeContext, which is cloned for undo and previews.
+  std::string recent_committed_text_;
+  absl::Time recent_commit_expires_at_ = absl::InfinitePast();
+  std::optional<int32_t> recent_commit_focus_;
+  bool may_remember_commits_ = false;
+  void PrepareRecentCommitContext(const commands::Input& input);
+  void RememberCommittedResult(const commands::Command& command);
+  commands::Context ContextForConversion() const;
+
   // True only while ordinary composition is displaying a passive suggestion
   // that was intentionally held across unresolved trailing Roman input.
   bool composition_holds_passive_suggestion_ = false;

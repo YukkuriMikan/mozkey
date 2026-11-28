@@ -52,6 +52,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
 #include "absl/types/span.h"
+#include "base/clock_mock.h"
 #include "base/strings/assign.h"
 #include "base/strings/unicode.h"
 #include "base/system_util.h"
@@ -99,6 +100,7 @@ class SessionTestPeer : testing::TestPeer<Session> {
       : testing::TestPeer<Session>(session) {}
 
   PEER_METHOD(IsFullWidthInsertSpace);
+  PEER_METHOD(ContextForConversion);
   PEER_METHOD(MaybeUpdateCandidateActionFooter);
   PEER_METHOD(PushUndoContext);
   PEER_METHOD(MaybeApplyZenzFeedbackLiveCorrection);
@@ -5469,6 +5471,157 @@ TEST_F(SessionTest, LiveConversionPreservesClientContext) {
   command.Clear();
   ASSERT_TRUE(session_peer.MaybeStartLiveConversion(&command));
   EXPECT_TRUE(command.output().live_conversion());
+}
+
+TEST_F(SessionTest, RecentCommitsReachManualAndLiveConversion) {
+  for (const bool live : {false, true}) {
+    SCOPED_TRACE(live);
+    MockEngine engine;
+    std::shared_ptr<MockConverter> backend = CreateEngineConverterMock(&engine);
+    Session session(engine);
+    SessionTestPeer peer(session);
+    InitSessionToPrecomposition(&session);
+    config::Config config = config::ConfigHandler::DefaultConfig();
+    config.set_use_live_conversion(false);
+    config.set_use_zenz_live_correction(false);
+    config.set_session_keymap(config::Config::MSIME);
+    session.SetConfig(config);
+    session.SetKeyMapManager(std::make_shared<keymap::KeyMapManager>(config));
+
+    commands::Command command;
+    commands::Context client;
+    client.set_revision(7);
+    InsertCharacterCharsWithContext("kare", client, &session, &command);
+    EXPECT_CALL(*backend, StartConversion(_, _))
+        .WillOnce([](const ConversionRequest& request, Segments* segments) {
+          segments->InitForConvert(request.key());
+          AddCandidate(request.key(), "彼",
+                       segments->mutable_conversion_segment(0));
+          return true;
+        });
+    ASSERT_TRUE(SetSendKeyCommand("Space", &command));
+    *command.mutable_input()->mutable_context() = client;
+    ASSERT_TRUE(session.SendKey(&command));
+    ASSERT_TRUE(
+        SendCommand(commands::SessionCommand::SUBMIT, &session, &command));
+    ASSERT_EQ(command.output().result().value(), "彼");
+
+    InsertCharacterCharsWithContext("ra", client, &session, &command);
+    ASSERT_TRUE(SetSendKeyCommand("Enter", &command));
+    *command.mutable_input()->mutable_context() = client;
+    ASSERT_TRUE(session.SendKey(&command));
+    ASSERT_EQ(command.output().result().value(), "ら");
+
+    // Exercise both missing and truncated host text. A dedicated Zenz
+    // boundary and the right context must survive either fallback.
+    if (live) client.set_preceding_text("ら");
+    client.set_zenz_preceding_text("");
+    client.set_following_text("。");
+    InsertCharacterCharsWithContext("nishikadekinai", client, &session,
+                                    &command);
+    EXPECT_CALL(*backend, StartConversion(_, _))
+        .WillOnce([](const ConversionRequest& request, Segments* segments) {
+          EXPECT_EQ(request.context().preceding_text(), "彼ら");
+          EXPECT_TRUE(request.context().has_zenz_preceding_text());
+          EXPECT_TRUE(request.context().zenz_preceding_text().empty());
+          EXPECT_EQ(request.context().following_text(), "。");
+          segments->InitForConvert(request.key());
+          Segment* segment = segments->mutable_conversion_segment(0);
+          AddCandidate(request.key(), "二しかできない", segment)->cost = 5000;
+          AddCandidate(request.key(), "にしかできない", segment)->cost = 6500;
+          return true;
+        });
+    command.Clear();
+    if (live) {
+      config.set_use_live_conversion(true);
+      config.set_live_conversion_delay_msec(0);
+      session.SetConfig(config);
+      ASSERT_TRUE(peer.MaybeStartLiveConversion(&command));
+      EXPECT_TRUE(command.output().live_conversion());
+    } else {
+      ASSERT_TRUE(session.Convert(&command));
+    }
+    ASSERT_EQ(command.output().preedit().segment_size(), 1);
+    EXPECT_EQ(command.output().preedit().segment(0).value(), "にしかできない");
+  }
+}
+
+TEST_F(SessionTest, RecentCommitsExpireAndRespectDocumentBoundaries) {
+  ScopedClockMock clock(absl::UnixEpoch());
+  MockEngine engine;
+  CreateEngineConverterMock(&engine);
+  Session session(engine);
+  SessionTestPeer peer(session);
+  InitSessionToPrecomposition(&session);
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.set_use_live_conversion(false);
+  session.SetConfig(config);
+  commands::Context client;
+  client.set_revision(1);
+  commands::Command command;
+  auto commit = [&](absl::string_view romaji) {
+    InsertCharacterCharsWithContext(romaji, client, &session, &command);
+    ASSERT_TRUE(
+        SendCommand(commands::SessionCommand::SUBMIT, &session, &command));
+    ASSERT_FALSE(command.output().result().value().empty());
+  };
+  commit(std::string(65, 'a'));
+  std::string expected;
+  for (int i = 0; i < 64; ++i) expected += "あ";
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), expected);
+  clock->Advance(absl::Seconds(59));
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), expected);
+  clock->Advance(absl::Seconds(1));
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
+
+  commit("ka");
+  client.set_preceding_text("別の文章");
+  commit("na");
+  client.clear_preceding_text();
+  commit("ha");
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "なは");
+  client.set_preceding_text("");
+  commit("to");
+  client.clear_preceding_text();
+  commit("mo");
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "とも");
+  client.set_revision(2);
+  commit("ne");
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "ね");
+  ASSERT_TRUE(
+      SendCommand(commands::SessionCommand::RESET_CONTEXT, &session, &command));
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
+
+  client.set_is_private_input(true);
+  commit("hi");
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
+  client.clear_is_private_input();
+  client.set_input_field_type(commands::Context::PASSWORD);
+  commit("mi");
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
+  client.clear_input_field_type();
+  config.set_incognito_mode(true);
+  session.SetConfig(config);
+  commit("tu");
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
+  config.set_incognito_mode(false);
+  session.SetConfig(config);
+  commit("yo");
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "よ");
+
+  // TSF does not dispatch SendKey when the probe passes an arrow to the host.
+  ASSERT_TRUE(SetSendKeyCommand("Left", &command));
+  ASSERT_TRUE(session.TestSendKey(&command));
+  ASSERT_FALSE(command.output().consumed());
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
+
+  commit("sa");
+  SetSendCommandCommand(commands::SessionCommand::UNDO, &command);
+  command.mutable_input()->mutable_capability()->set_text_deletion(
+      commands::Capability::DELETE_PRECEDING_TEXT);
+  ASSERT_TRUE(session.SendCommand(&command));
+  ASSERT_TRUE(command.output().has_deletion_range());
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
 }
 
 TEST_F(SessionTest, PostalLiveSecondSpaceSelectsExistingAddressCandidate) {

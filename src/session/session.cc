@@ -1732,6 +1732,11 @@ bool IsPureSpaceKey(const commands::KeyEvent& key,
          (KeyEventUtil::GetModifiers(key) & ~ignored_modifiers) == 0;
 }
 
+bool PassThroughMayChangeDocument(const commands::KeyEvent& key) {
+  return !IsPureModifierKeyEvent(key) &&
+         !(KeyEventUtil::GetModifiers(key) & commands::KeyEvent::KEY_UP);
+}
+
 // Set session state to the given state and also update related status.
 void SetSessionState(const ImeContext::State state, ImeContext* context) {
   const ImeContext::State prev_state = context->state();
@@ -2068,6 +2073,89 @@ void Session::EnsureIMEIsOn() {
   }
 }
 
+void Session::PrepareRecentCommitContext(const commands::Input& input) {
+  const commands::Context& client = input.context();
+  const bool starting = context_->state() == ImeContext::PRECOMPOSITION ||
+                        context_->state() == ImeContext::DIRECT;
+  if (input.has_context() || (starting && input.has_key())) {
+    const std::optional<int32_t> focus =
+        client.has_revision() ? std::optional(client.revision()) : std::nullopt;
+    if (focus != recent_commit_focus_) {
+      recent_committed_text_.clear();
+      recent_commit_focus_ = focus;
+      may_remember_commits_ = false;
+    }
+    if (starting) {
+      may_remember_commits_ = focus.has_value();
+    }
+  }
+  if (client.is_private_input() ||
+      client.input_field_type() == commands::Context::PASSWORD ||
+      context_->composer().GetInputFieldType() == commands::Context::PASSWORD ||
+      context_->GetConfig().incognito_mode() ||
+      context_->GetRequest().is_incognito_mode() ||
+      context_->GetConfig().history_learning_level() ==
+          config::Config::NO_HISTORY) {
+    // A later context-free submit must also respect the origin of the preedit.
+    may_remember_commits_ = false;
+  }
+  if (!may_remember_commits_ ||
+      last_command_time() >= recent_commit_expires_at_) {
+    recent_committed_text_.clear();
+  }
+  if (starting && client.has_preceding_text() &&
+      !recent_committed_text_.empty()) {
+    const std::string& preceding = client.preceding_text();
+    if (preceding.empty() ||
+        (!absl::EndsWith(recent_committed_text_, preceding) &&
+         !absl::EndsWith(preceding, recent_committed_text_))) {
+      recent_committed_text_.clear();
+    }
+  }
+}
+
+void Session::RememberCommittedResult(const commands::Command& command) {
+  const commands::Output& output = command.output();
+  if (!may_remember_commits_ || context_->state() == ImeContext::DIRECT ||
+      output.has_deletion_range() || output.result().cursor_offset() != 0 ||
+      (command.input().has_key() && !output.consumed() &&
+       PassThroughMayChangeDocument(command.input().key()))) {
+    recent_committed_text_.clear();
+    return;
+  }
+  const commands::Result& result = output.result();
+  if (result.type() != commands::Result::STRING || result.value().empty()) {
+    return;
+  }
+  constexpr size_t kMaxChars = 64;
+  const size_t length = Util::CharsLen(result.value());
+  if (length >= kMaxChars) {
+    recent_committed_text_.assign(
+        Util::Utf8SubString(result.value(), length - kMaxChars));
+  } else {
+    recent_committed_text_.append(result.value());
+    const size_t total = Util::CharsLen(recent_committed_text_);
+    if (total > kMaxChars) {
+      recent_committed_text_.erase(
+          0, Util::Utf8SubString(recent_committed_text_, 0, total - kMaxChars)
+                 .size());
+    }
+  }
+  recent_commit_expires_at_ = last_command_time() + absl::Seconds(60);
+}
+
+commands::Context Session::ContextForConversion() const {
+  commands::Context client = context_->client_context();
+  if (!recent_committed_text_.empty() && may_remember_commits_ &&
+      Clock::GetAbslTime() < recent_commit_expires_at_ &&
+      (!client.has_preceding_text() ||
+       (!client.preceding_text().empty() &&
+        absl::EndsWith(recent_committed_text_, client.preceding_text())))) {
+    client.set_preceding_text(recent_committed_text_);
+  }
+  return client;
+}
+
 bool Session::SendCommand(commands::Command* command) {
   UpdateTime();
   UpdatePreferences(command);
@@ -2076,6 +2164,7 @@ bool Session::SendCommand(commands::Command* command) {
   }
   TransformInput(command->mutable_input());
 
+  PrepareRecentCommitContext(command->input());
   const commands::SessionCommand& session_command = command->input().command();
   // SEND_COMMAND bypasses SendKey's generation invalidation. Candidate
   // selection/highlighting, cursor movement, and other client-side actions
@@ -2131,6 +2220,7 @@ bool Session::SendCommand(commands::Command* command) {
         LOG(ERROR) << "Unknown mode: " << session_command.composition_mode();
         break;
     }
+    if (result) RememberCommittedResult(*command);
     MaybeSetUndoStatus(command);
     return result;
   }
@@ -2254,6 +2344,7 @@ bool Session::SendCommand(commands::Command* command) {
     ClearZenzLiveCorrectionState();
   }
 
+  if (result) RememberCommittedResult(*command);
   MaybeSetUndoStatus(command);
   return result;
 }
@@ -2276,6 +2367,8 @@ bool Session::TestSendKey(commands::Command* command) {
   // reset the converter or modify reversible learning.  Never call them here.
   // Only the matching SEND_KEY is allowed to perform those operations.
   const auto pass_through = [&]() {
+    // TSF may deliver only the probe for a key handled by the application.
+    if (PassThroughMayChangeDocument(key)) recent_committed_text_.clear();
     command->mutable_output()->set_consumed(false);
     OutputKey(command);
     return true;
@@ -2401,6 +2494,7 @@ bool Session::SendKey(commands::Command* command) {
   UpdateTime();
   UpdatePreferences(command);
   TransformInput(command->mutable_input());
+  PrepareRecentCommitContext(command->input());
   // To support indirect IME on/off by using KeyEvent::activated, use effective
   // state instead of directly using context_->state().
   HandleIndirectImeOnOff(command);
@@ -2435,6 +2529,7 @@ bool Session::SendKey(commands::Command* command) {
     ClearZenzLiveCorrectionState();
   }
 
+  if (result) RememberCommittedResult(*command);
   MaybeSetUndoStatus(command);
   return result;
 }
@@ -3571,6 +3666,7 @@ bool Session::IMEOnWhenAlreadyOn(commands::Command* command) {
 }
 
 bool Session::IMEOff(commands::Command* command) {
+  recent_committed_text_.clear();
   ConfirmPendingDirectCommitLearning("ime_off_after_direct_commit_learning");
 
   command->mutable_output()->set_consumed(true);
@@ -3706,6 +3802,7 @@ bool Session::CancelLastLearning(commands::Command* command) {
 }
 
 bool Session::Revert(commands::Command* command) {
+  recent_committed_text_.clear();
   DiscardPendingDirectCommitLearning(
       "revert_after_direct_commit_learning");
   DiscardPendingZenzFeedback("revert_after_pending_feedback");
@@ -3736,6 +3833,7 @@ bool Session::Revert(commands::Command* command) {
 }
 
 bool Session::ResetContext(commands::Command* command) {
+  recent_committed_text_.clear();
   ConfirmPendingDirectCommitLearning(
       "reset_context_after_direct_commit_learning");
   ConfirmPendingZenzFeedback();
@@ -3768,12 +3866,21 @@ void Session::SetTable(std::shared_ptr<const composer::Table> table) {
 
 void Session::SetConfig(std::shared_ptr<const config::Config> config) {
   DCHECK(config);
+  if (config->incognito_mode() ||
+      config->history_learning_level() == config::Config::NO_HISTORY) {
+    recent_committed_text_.clear();
+    may_remember_commits_ = false;
+  }
   ClearUndoContext();
   context_->SetConfig(std::move(config));
 }
 
 void Session::SetRequest(std::shared_ptr<const commands::Request> request) {
   DCHECK(request);
+  if (request->is_incognito_mode()) {
+    recent_committed_text_.clear();
+    may_remember_commits_ = false;
+  }
   ClearUndoContext();
   context_->SetRequest(std::move(request));
 }
@@ -3830,6 +3937,7 @@ bool Session::RequestReconvertSelectionOrInsertSpace(
 }
 
 bool Session::ConvertReverse(commands::Command* command) {
+  recent_committed_text_.clear();
   if (context_->state() != ImeContext::PRECOMPOSITION &&
       context_->state() != ImeContext::DIRECT) {
     return DoNothing(command);
@@ -4673,8 +4781,7 @@ bool Session::MaybeStartLiveConversionInternal(
   // ConvertWithPreferences wrapper supplies an empty Context, which discards
   // preceding_text needed by the contextual particle reranker in live mode.
   if (!context_->mutable_converter()->Convert(
-          context_->composer(), context_->client_context(),
-          live_preferences)) {
+          context_->composer(), ContextForConversion(), live_preferences)) {
     if (ShouldKeepPendingLiveConversionForTransientSokuon(live_conversion_key) &&
         OutputPendingLiveConversion(command)) {
       ClearZenzLiveCorrectionState();
@@ -7136,8 +7243,9 @@ bool Session::MaybeApplyZenzFeedbackLiveCorrection(
   const uint32_t left_context_len =
       GetZenzLiveCorrectionLeftContextLength(config);
 
+  const commands::Context client = ContextForConversion();
   const ZenzClientContextView zenz_client_context =
-      GetZenzClientContextView(context_->client_context());
+      GetZenzClientContextView(client);
   ZenzContextAssemblyInput context_input;
   context_input.preceding_text = zenz_client_context.preceding_text;
   context_input.left_max_chars = left_context_len;
@@ -7350,8 +7458,8 @@ bool Session::ForceZenzLiveCorrection(
       // could strand the session in CONVERSION with no conversion result.
       auto tentative_context = std::make_unique<ImeContext>(*context_);
       if (!tentative_context->mutable_converter()->Convert(
-              tentative_context->composer(),
-              tentative_context->client_context(), preferences)) {
+              tentative_context->composer(), ContextForConversion(),
+              preferences)) {
         return DoNothing(command);
       }
       // Clone() deliberately drops external-learning rollback ownership.
@@ -7372,7 +7480,7 @@ bool Session::ForceZenzLiveCorrection(
       // Preserve the established composition -> conversion transition.
       CancelPendingLiveConversion();
       if (!context_->mutable_converter()->Convert(
-              context_->composer(), context_->client_context(), preferences)) {
+              context_->composer(), ContextForConversion(), preferences)) {
         return DoNothing(command);
       }
       SetSessionState(ImeContext::CONVERSION, context_.get());
@@ -7484,8 +7592,9 @@ bool Session::MaybeScheduleZenzLiveCorrection(
   const uint32_t right_context_len =
       GetZenzLiveCorrectionRightContextLength(config);
 
+  const commands::Context client = ContextForConversion();
   const ZenzClientContextView zenz_client_context =
-      GetZenzClientContextView(context_->client_context());
+      GetZenzClientContextView(client);
   ZenzContextAssemblyInput context_input;
   context_input.preceding_text = zenz_client_context.preceding_text;
   context_input.following_text = zenz_client_context.following_text;
@@ -10743,8 +10852,7 @@ bool Session::Convert(commands::Command* command) {
   explicit_preferences.prefer_zipcode_literal_top =
       context_->GetConfig().use_live_conversion();
   if (!context_->mutable_converter()->Convert(
-          context_->composer(), context_->client_context(),
-          explicit_preferences)) {
+          context_->composer(), ContextForConversion(), explicit_preferences)) {
     LOG(ERROR) << "Conversion failed for some reasons.";
     OutputComposition(command);
     return true;
@@ -10770,7 +10878,7 @@ bool Session::ConvertWithoutHistory(commands::Command* command) {
   preferences.prefer_zipcode_literal_top =
       context_->GetConfig().use_live_conversion();
   if (!context_->mutable_converter()->Convert(
-          context_->composer(), context_->client_context(), preferences)) {
+          context_->composer(), ContextForConversion(), preferences)) {
     LOG(ERROR) << "Conversion failed for some reasons.";
     OutputComposition(command);
     return true;
@@ -11154,7 +11262,7 @@ bool Session::PredictAndConvert(commands::Command* command) {
 
   command->mutable_output()->set_consumed(true);
   if (context_->mutable_converter()->Predict(context_->composer(),
-                                             context_->client_context())) {
+                                             ContextForConversion())) {
     SetSessionState(ImeContext::CONVERSION, context_.get());
     Output(command);
   } else {
