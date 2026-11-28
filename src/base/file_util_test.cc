@@ -587,6 +587,20 @@ TEST(FileUtilTest, GetAndSetContents) {
 #endif  // _WIN32
 }
 
+TEST(FileUtilTest, BoundedBinaryRead) {
+  TempDirectory temp_dir = testing::MakeTempDirectoryOrDie();
+  const std::string path = FileUtil::JoinPath(temp_dir.path(), "bounded.txt");
+  EXPECT_TRUE(
+      absl::IsNotFound(FileUtil::GetBinaryContentsWithLimit(path, 0).status()));
+  ASSERT_OK(FileUtil::SetContents(path, ""));
+  EXPECT_EQ(FileUtil::GetBinaryContentsWithLimit(path, 0).value(), "");
+  const std::string contents("A\0\r\n", 4);
+  ASSERT_OK(FileUtil::SetContents(path, contents));
+  EXPECT_EQ(FileUtil::GetBinaryContentsWithLimit(path, 4).value(), contents);
+  EXPECT_TRUE(absl::IsResourceExhausted(
+      FileUtil::GetBinaryContentsWithLimit(path, 3).status()));
+}
+
 TEST(FileUtilTest, FileUnlinker) {
   absl::StatusOr<TempFile> temp_file =
       TempDirectory::Default().CreateTempFile();

@@ -40,6 +40,9 @@ bool ExternalDictionaryRewriter::Rewrite(
   const size_t span = segments->conversion_segments_size();
   if (span > kMaxExternalSegmentSpan) return false;
 
+  const auto snapshot = manager_->GetSnapshot();
+  if (snapshot->entries.empty()) return false;
+
   std::string full_key;
   std::string native_top_value;
   full_key.reserve(request.key().size());
@@ -56,7 +59,6 @@ bool ExternalDictionaryRewriter::Rewrite(
   if (full_key.empty() || full_key != request.key()) return false;
 
   Segment* segment = segments->mutable_conversion_segment(0);
-  const auto snapshot = manager_->GetSnapshot();
   const auto found = snapshot->entries.find(full_key);
   const auto prefix_values = snapshot->LookupPrefix(full_key);
   if (found == snapshot->entries.end() && prefix_values.empty()) return false;

@@ -181,6 +181,11 @@ void ExternalDictionaryManager::RebuildSnapshotLocked() {
   for (const Source& source : sources_) {
     if (!source.good) continue;
     for (const auto& [key, values] : source.good->entries) {
+      // A later prefix-enabled source may still authorize an existing pair.
+      if (merged->entry_count == kMaxEntries &&
+          !merged->entries.contains(key)) {
+        continue;
+      }
       auto& dest = merged->entries[key];
       for (const std::string& value : values) {
         const auto existing = std::find(dest.begin(), dest.end(), value);
@@ -330,17 +335,11 @@ absl::Status ExternalDictionaryManager::PollOnce(bool force_read) {
         now - source.full_read_at < kFullReadInterval) {
       continue;
     }
-    const auto contents = FileUtil::GetContents(source.path);
+    auto contents =
+        FileUtil::GetBinaryContentsWithLimit(source.path, kMaxFileBytes);
     if (!contents.ok()) {
       source.error = std::string(contents.status().message());
       if (first_error.ok()) first_error = contents.status();
-      continue;
-    }
-    if (contents->size() > kMaxFileBytes) {
-      const absl::Status err =
-          absl::ResourceExhaustedError("External TSV exceeds 16 MiB");
-      source.error = std::string(err.message());
-      if (first_error.ok()) first_error = err;
       continue;
     }
     const auto after_time = FileUtil::GetModificationTime(source.path);
@@ -366,7 +365,8 @@ absl::Status ExternalDictionaryManager::PollOnce(bool force_read) {
       continue;
     }
     source.good = std::move(*parsed);
-    source.last_contents = std::make_shared<const std::string>(*contents);
+    source.last_contents =
+        std::make_shared<const std::string>(*std::move(contents));
     source.modified_at = *after_time;
     source.full_read_at = now;
     source.has_full_read = true;

@@ -30,7 +30,6 @@
 #include "win32/tip/tip_keyevent_handler.h"
 
 #include <msctf.h>
-#include <wil/com.h>
 #include <windows.h>
 
 #include <cstdint>
@@ -227,18 +226,6 @@ void FillMozcContextCommon(TipTextService* text_service, ITfContext* context,
       private_context->composition_writing_direction() ==
           WritingDirection::kVertical) {
     mozc_context->set_vertical_writing(true);
-  }
-
-  wil::com_ptr_nothrow<ITfContextView> context_view;
-  if (FAILED(context->GetActiveView(&context_view))) {
-    return;
-  }
-  if (context_view == nullptr) {
-    return;
-  }
-  HWND attached_window = nullptr;
-  if (FAILED(context_view->GetWnd(&attached_window))) {
-    return;
   }
 }
 

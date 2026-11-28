@@ -433,7 +433,6 @@ mozc_cc_library(
         "//win32/base:surrogate_pair_observer",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
-        "@com_microsoft_wil//:wil",
     ],
 )
 

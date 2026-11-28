@@ -30,6 +30,7 @@
 #ifndef MOZC_BASE_FILE_UTIL_H_
 #define MOZC_BASE_FILE_UTIL_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <ios>
 #include <string>
@@ -182,6 +183,10 @@ class FileUtil {
   static absl::StatusOr<std::string> GetContents(
       absl::string_view filename,
       std::ios_base::openmode mode = std::ios::binary);
+
+  // Checks the binary file size on the open stream before allocating a buffer.
+  static absl::StatusOr<std::string> GetBinaryContentsWithLimit(
+      absl::string_view filename, size_t max_bytes);
 
   // Writes the data provided in `content` to the file `filename`, overwriting
   // any existing content.

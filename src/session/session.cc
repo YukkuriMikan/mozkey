@@ -8862,14 +8862,18 @@ void Session::RefreshClientContextAfterCommitForNextInput(
   }
 
   commands::Context* next_context = context_->mutable_client_context();
-  if (command.output().has_result()) {
-    const std::string& committed = command.output().result().value();
-    if (!committed.empty() &&
-        (!next_context->has_preceding_text() ||
-         !absl::EndsWith(next_context->preceding_text(), committed))) {
-      next_context->clear_preceding_text();
-      next_context->clear_revision();
-    }
+  const std::string& committed = command.output().result().value();
+  if (committed.empty()) return;
+  if (!absl::EndsWith(next_context->preceding_text(), committed)) {
+    next_context->clear_preceding_text();
+    next_context->clear_revision();
+  }
+  // Zenz may receive a different length of surrounding text. Preserve an
+  // explicit empty boundary and a clipped suffix of the committed result.
+  const std::string& zenz_left = next_context->zenz_preceding_text();
+  if (!zenz_left.empty() && !absl::EndsWith(zenz_left, committed) &&
+      !absl::EndsWith(committed, zenz_left)) {
+    next_context->clear_zenz_preceding_text();
   }
 }
 

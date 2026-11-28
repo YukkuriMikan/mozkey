@@ -20335,6 +20335,9 @@ TEST_F(SessionTest, ManualZenzNextTextCommitsVisibleCorrection) {
     const bool host_context_is_current = (variant & 1) == 0;
     next_context->set_preceding_text(
         host_context_is_current ? "前文脈亜衣" : "前文脈");
+    const char* const zenz_left[] = {"前文脈亜衣", "古い文脈", "", "衣"};
+    next_context->set_zenz_preceding_text(zenz_left[variant]);
+    next_context->set_zenz_following_text("後続");
     next_context->set_revision(123);
     ASSERT_TRUE(session.SendKey(&command));
     ASSERT_TRUE(command.output().has_result());
@@ -20351,6 +20354,11 @@ TEST_F(SessionTest, ManualZenzNextTextCommitsVisibleCorrection) {
       EXPECT_FALSE(session.context().client_context().has_preceding_text());
       EXPECT_FALSE(session.context().client_context().has_revision());
     }
+    const commands::Context& client = session.context().client_context();
+    EXPECT_EQ(client.has_zenz_preceding_text(), variant != 1);
+    if (variant != 1)
+      EXPECT_EQ(client.zenz_preceding_text(), zenz_left[variant]);
+    EXPECT_EQ(client.zenz_following_text(), "後続");
     EXPECT_FALSE(peer.manual_zenz_commit_on_next_input_());
   }
 }

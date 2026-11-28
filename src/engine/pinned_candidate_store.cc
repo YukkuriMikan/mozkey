@@ -138,8 +138,8 @@ bool PinnedCandidateStore::LoadLocked() {
   const absl::Status directory = FileUtil::DirectoryExists(path_);
   if (directory.ok() || !absl::IsNotFound(directory)) return false;
 
-  const auto file = FileUtil::GetContents(path_);
-  if (!file.ok() || file->size() > kMaxFileBytes) return false;
+  const auto file = FileUtil::GetBinaryContentsWithLimit(path_, kMaxFileBytes);
+  if (!file.ok()) return false;
 
   // Parse transactionally. An invalid row, duplicate key, or excess entry
   // count makes the *whole* file unusable; keep the original bytes intact.

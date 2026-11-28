@@ -183,10 +183,14 @@ TEST_F(ExternalDictionaryManagerTest, EmptyFileIsValidAndClearsPreviousData) {
 
 TEST_F(ExternalDictionaryManagerTest, RejectsOversizedFile) {
   const std::string path = File("large.tsv");
-  Write(path, std::string(16 * 1024 * 1024 + 1, 'x'));
+  Write(path, "k\tbefore\n");
   ExternalDictionaryManager manager(std::chrono::seconds(3), false);
   manager.SetPath(path);
-  EXPECT_FALSE(manager.PollOnceForTesting().ok());
+  ASSERT_TRUE(manager.PollOnceForTesting().ok());
+  Write(path, std::string(16 * 1024 * 1024 + 1, 'x'));
+  EXPECT_TRUE(absl::IsResourceExhausted(manager.PollOnceForTesting()));
+  EXPECT_EQ(manager.LookupExact("k"), std::vector<std::string>{"before"});
+  EXPECT_TRUE(manager.GetStatus().serving_stale_data);
   EXPECT_EQ(manager.GetStatus().state,
             ExternalDictionaryManager::State::kError);
 }
@@ -331,6 +335,27 @@ TEST_F(ExternalDictionaryManagerTest, PrefixRequiresOptInAndThreeCodePoints) {
   EXPECT_TRUE(snapshot->LookupPrefix("").empty());
   EXPECT_EQ(manager.LookupExact("せいひん"), std::vector<std::string>{"Exact"});
   EXPECT_TRUE(exact_only->LookupPrefix("せいひん").empty());
+}
+
+TEST_F(ExternalDictionaryManagerTest, FullSnapshotOnlyIndexesAdmittedKeys) {
+  const std::string first = File("full.tsv");
+  const std::string second = File("prefix.tsv");
+  std::string full;
+  for (int key = 0; key < 3125; ++key) {
+    const std::string prefix = "key" + std::to_string(key) + "\t";
+    for (int value = 0; value < 64; ++value) {
+      full.append(prefix).append(std::to_string(value)).append("\n");
+    }
+  }
+  Write(first, full);
+  Write(second, "ignored\tNew\nkey0\t0\n");
+  ExternalDictionaryManager manager(std::chrono::seconds(3), false);
+  manager.SetSources({{first, false}, {second, true}});
+  ASSERT_TRUE(manager.PollOnceForTesting().ok());
+  const auto snapshot = manager.GetSnapshot();
+  EXPECT_EQ(snapshot->entry_count, 200000);
+  EXPECT_FALSE(snapshot->entries.contains("ignored"));
+  EXPECT_EQ(snapshot->LookupPrefix("key"), std::vector<std::string>{"0"});
 }
 
 TEST_F(ExternalDictionaryManagerTest, PrefixDoesNotExposeExactOnlyPairs) {

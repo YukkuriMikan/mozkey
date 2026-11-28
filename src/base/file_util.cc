@@ -38,6 +38,7 @@
 #include <filesystem>  // NOLINT(build/c++17)
 #include <ios>
 #include <iterator>
+#include <limits>
 #include <string>
 // Use <system_error> for std::filesystem::equivalent.
 #include <system_error>  // NOLINT(build/c++11)
@@ -614,17 +615,22 @@ absl::StatusOr<std::string> FileUtil::ReadSymlink(absl::string_view filename) {
   return link_path.string();
 }
 
-absl::StatusOr<std::string> FileUtil::GetContents(
-    absl::string_view filename, std::ios_base::openmode mode) {
+namespace {
+absl::StatusOr<std::string> ReadFileContents(absl::string_view filename,
+                                             std::ios_base::openmode mode,
+                                             size_t max_bytes) {
   InputFileStream ifs(filename, mode | std::ios::ate);
   if (ifs.fail()) {
     const int err = errno;
     return absl::ErrnoToStatus(err, absl::StrCat("Cannot open ", filename));
   }
-  const ptrdiff_t size = ifs.tellg();
-  if (size == -1) {
-    const int err = errno;
-    return absl::ErrnoToStatus(err, absl::StrCat("tellg failed: ", filename));
+  const std::streamoff size = ifs.tellg();
+  if (size < 0) {
+    return absl::UnknownError(absl::StrCat("tellg failed: ", filename));
+  }
+  if (static_cast<uintmax_t>(size) > max_bytes) {
+    return absl::ResourceExhaustedError(
+        absl::StrCat("File exceeds ", max_bytes, " bytes: ", filename));
   }
   ifs.seekg(0, std::ios_base::beg);
   std::string content;
@@ -645,10 +651,23 @@ absl::StatusOr<std::string> FileUtil::GetContents(
   ifs.close();
   if (ifs.fail()) {
     const int err = errno;
-    return absl::ErrnoToStatus(err, absl::StrCat("Cannot read ", filename,
-                                                 " of size ", size, " bytes"));
+    const std::string message =
+        absl::StrCat("Cannot read ", filename, " of size ", size, " bytes");
+    return err == 0 ? absl::UnknownError(message)
+                    : absl::ErrnoToStatus(err, message);
   }
   return content;
+}
+}  // namespace
+
+absl::StatusOr<std::string> FileUtil::GetContents(
+    absl::string_view filename, std::ios_base::openmode mode) {
+  return ReadFileContents(filename, mode, std::numeric_limits<size_t>::max());
+}
+
+absl::StatusOr<std::string> FileUtil::GetBinaryContentsWithLimit(
+    absl::string_view filename, size_t max_bytes) {
+  return ReadFileContents(filename, std::ios::binary, max_bytes);
 }
 
 absl::Status FileUtil::SetContents(absl::string_view filename,
