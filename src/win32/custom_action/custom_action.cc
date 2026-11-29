@@ -66,6 +66,7 @@
 #include "win32/base/uninstall_helper.h"
 #include "win32/cache_service/cache_service_manager.h"
 #include "win32/custom_action/resource.h"
+#include "win32/custom_action/tip_dll_users.h"
 
 #if !defined(NDEBUG)
 #include <atlstr.h>
@@ -446,6 +447,11 @@ UINT __stdcall OpenUninstallSurveyPage(MSIHANDLE msi_handle) {
   mozc::Process::OpenBrowser(
       mozc::url::GetUninstallationSurveyUrl(mozc::Version::GetMozcVersion()));
   return ERROR_SUCCESS;
+}
+
+UINT __stdcall CheckTipDllUsers(MSIHANDLE msi_handle) {
+  return mozc::win32::CheckTipDllUsersBeforeUpgrade(
+      g_module, GetProperty(msi_handle, L"MozcDir"));
 }
 
 UINT __stdcall ShutdownServer(MSIHANDLE msi_handle) {

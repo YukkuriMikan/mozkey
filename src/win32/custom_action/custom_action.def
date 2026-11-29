@@ -6,6 +6,7 @@ EXPORTS
     UnregisterTIPRollback
     OpenUninstallSurveyPage
     ShutdownServer
+    CheckTipDllUsers
     RestoreUserIMEEnvironment
     HideCancelButton
     SaveCustomActionData

@@ -6,7 +6,7 @@ public version in `src/version.bzl`. The source identity check uses the current
 commit, the YmKey origin and a clean tracked working tree.
 
 ```powershell
-$version = '1.1.5'
+$version = '1.1.6'
 $revision = git rev-parse HEAD
 python -B tools/release/verify_source_contract.py --version $version --expected-sha $revision
 python -B -m unittest discover -s tools/release/tests -v
@@ -15,6 +15,7 @@ python -B tools/zenz_runtime/runtime_lock.py check-windows-x64
 python -B tools/check_no_network_symbols.py
 python -B tools/check_no_network_imports.py --root src/bazel-bin
 python -B tools/check_no_network_strings.py --root src/bazel-bin
+python -B src/win32/custom_action/tip_dll_users_integration_test.py src/bazel-bin/win32/installer/Mozc64.msi
 ```
 
 After the checks pass, verify the unsigned MSI. This command reads its product

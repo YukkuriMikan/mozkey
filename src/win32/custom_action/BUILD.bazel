@@ -40,6 +40,8 @@ mozc_win32_cc_prod_binary(
         "custom_action.cc",
         "custom_action.h",
         "resource.h",
+        "tip_dll_users.cc",
+        "tip_dll_users.h",
     ],
     executable_name_map = {
         "Mozc": "mozc_installer_helper.dll",
@@ -62,6 +64,8 @@ mozc_win32_cc_prod_binary(
         "//base/win32:wide_char",
         "//base/win32:win_sandbox",
         "//bazel/win32:msi",
+        "//bazel/win32:rstrtmgr",
+        "//bazel/win32:user32",
         "//client",
         "//client:client_interface",
         "//renderer:renderer_client",
@@ -72,6 +76,7 @@ mozc_win32_cc_prod_binary(
         "//win32/base:uninstall_helper",
         "//win32/cache_service:cache_service_manager",
         "@com_google_absl//absl/strings",
+        "@com_microsoft_wil//:wil",
     ],
 )
 
