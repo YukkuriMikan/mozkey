@@ -21,19 +21,6 @@ LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
 #pragma code_page(932)
 #endif //_WIN32
 
-IDD_TIP_DLL_USERS DIALOGEX 0, 0, 355, 199
-STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Mozkey の更新"
-FONT 9, "Yu Gothic UI"
-BEGIN
-    LTEXT           "", IDC_TIP_INSTRUCTIONS, 8, 8, 339, 45
-    LISTBOX         IDC_TIP_USERS, 8, 55, 339, 108, LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "使用中のまま続行すると、再起動が必要になる場合があります。", -1, 8, 166, 339, 12
-    DEFPUSHBUTTON   "終了を依頼", IDRETRY, 125, 180, 70, 14
-    PUSHBUTTON      "そのまま続行", IDIGNORE, 199, 180, 74, 14
-    PUSHBUTTON      "キャンセル", IDCANCEL, 277, 180, 70, 14
-END
-
 
 /////////////////////////////////////////////////////////////////////////////
 //

@@ -59,9 +59,6 @@ UINT __stdcall OpenUninstallSurveyPage(MSIHANDLE msi_handle);
 // Shuts down mozc_server.exe and mozc_renderer.exe to remove their files.
 UINT __stdcall ShutdownServer(MSIHANDLE msi_handle);
 
-// Offers to close applications using the installed TIPs before an upgrade.
-UINT __stdcall CheckTipDllUsers(MSIHANDLE msi_handle);
-
 // Restores the IME environment for the current user.  See the comment in
 // uninstall_helper.h for details.
 UINT __stdcall RestoreUserIMEEnvironment(MSIHANDLE msi_handle);
