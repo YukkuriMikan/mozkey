@@ -5624,6 +5624,74 @@ TEST_F(SessionTest, RecentCommitsExpireAndRespectDocumentBoundaries) {
   EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
 }
 
+TEST_F(SessionTest, RecentCommitsFollowTheInsertionPosition) {
+  MockEngine engine;
+  auto backend = CreateEngineConverterMock(&engine);
+  Session session(engine);
+  SessionTestPeer peer(session);
+  InitSessionToPrecomposition(&session);
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.set_use_live_conversion(false);
+  session.SetConfig(config);
+  session.SetKeyMapManager(std::make_shared<keymap::KeyMapManager>(config));
+  commands::Context client;
+  client.set_revision(7);  // Focus stays in the same editor throughout.
+  uint64_t caret_revision = 0;
+  commands::Command command;
+  auto key = [&](absl::string_view name) {
+    ASSERT_TRUE(SetSendKeyCommand(name, &command));
+    *command.mutable_input()->mutable_context() = client;
+    command.mutable_input()->set_caret_revision(caret_revision);
+    ASSERT_TRUE(session.SendKey(&command));
+  };
+  auto submit = [&] {
+    SetSendCommandCommand(commands::SessionCommand::SUBMIT, &command);
+    command.mutable_input()->set_caret_revision(caret_revision);
+    ASSERT_TRUE(session.SendCommand(&command));
+    ASSERT_FALSE(command.output().result().value().empty());
+  };
+
+  key("a");
+  key("i");
+  submit();
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "あい");
+
+  // A click lands after an identical suffix, but only the new host text
+  // should reach conversion. Two clicks can also return to the same text.
+  caret_revision += 2;
+  client.set_preceding_text("い");
+  client.set_following_text("後");
+  EXPECT_CALL(*backend, ResetConversion(_)).Times(::testing::AtLeast(1));
+  key("u");
+  ASSERT_TRUE(Mock::VerifyAndClearExpectations(backend.get()));
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "い");
+  EXPECT_EQ(peer.ContextForConversion().following_text(), "後");
+  submit();
+  client.clear_preceding_text();
+  key("e");
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "う");
+  submit();
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "うえ");
+
+  // A delayed submit at the old position can be the first request after a
+  // click. It must neither reuse nor re-seed the fallback at the new caret.
+  key("o");
+  ++caret_revision;
+  submit();
+  key("a");
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
+  submit();
+  key("i");
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "あ");
+
+  // An explicit move within the preedit is also a boundary. Normal typing
+  // and an attempt to move beyond the current end are not.
+  key("End");
+  EXPECT_EQ(peer.ContextForConversion().preceding_text(), "あ");
+  key("Left");
+  EXPECT_FALSE(peer.ContextForConversion().has_preceding_text());
+}
+
 TEST_F(SessionTest, PostalLiveSecondSpaceSelectsExistingAddressCandidate) {
   for (const char* key : {"1000001", "100-0001"}) {
     SCOPED_TRACE(key);

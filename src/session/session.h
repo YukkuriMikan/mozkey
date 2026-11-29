@@ -338,6 +338,8 @@ class Session {
   std::string recent_committed_text_;
   absl::Time recent_commit_expires_at_ = absl::InfinitePast();
   std::optional<int32_t> recent_commit_focus_;
+  uint64_t caret_revision_ = 0;
+  bool reset_history_at_next_composition_ = false;
   bool may_remember_commits_ = false;
   void PrepareRecentCommitContext(const commands::Input& input);
   void RememberCommittedResult(const commands::Command& command);
@@ -962,7 +964,9 @@ class Session {
   bool SendKeyConversionState(mozc::commands::Command* command);
 
   bool MoveCursorToEndInternal(mozc::commands::Command* command,
-                               bool clear_undo);
+                               bool user_move);
+  bool FinishCursorMove(mozc::commands::Command* command, size_t previous_cursor,
+                        bool user_move = true);
 
   // update last_command_time;
   void UpdateTime();

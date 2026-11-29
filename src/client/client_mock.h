@@ -54,6 +54,7 @@ class ClientMock : public client::ClientInterface {
   MOCK_METHOD(bool, IsValidRunLevel, (), (const, override));
   MOCK_METHOD(bool, EnsureConnection, (), (override));
   MOCK_METHOD(bool, EnsureSession, (), (override));
+  MOCK_METHOD(void, OnExternalSelectionChange, (), (override));
   MOCK_METHOD(bool, CheckVersionOrRestartServer, (), (override));
   MOCK_METHOD(bool, SendKeyWithContext,
               (const commands::KeyEvent &argument,

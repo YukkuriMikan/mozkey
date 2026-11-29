@@ -112,6 +112,9 @@ class ClientInterface {
   // This method calls EnsureConnection automatically.
   virtual bool CheckVersionOrRestartServer() = 0;
 
+  // Marks a new insertion position for subsequent requests without doing IPC.
+  virtual void OnExternalSelectionChange() = 0;
+
   // SendKey/TestSendKey/SendCommand automatically
   // make a connection and issue an session id
   // if valid session id is not found.

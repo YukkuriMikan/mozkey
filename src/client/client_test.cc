@@ -334,6 +334,38 @@ TEST_F(ClientTest, TestSendKey) {
   EXPECT_EQ(input.type(), commands::Input::TEST_SEND_KEY);
 }
 
+TEST_F(ClientTest, ExternalSelectionRevisionFollowsKeysAndContextFreeCommands) {
+  constexpr int kSessionId = 123;
+  ASSERT_TRUE(SetupConnection(kSessionId));
+  commands::Output reply;
+  reply.set_id(kSessionId);
+  reply.set_consumed(true);
+  SetMockOutput(reply);
+  commands::KeyEvent key;
+  key.set_key_code('a');
+  commands::Output output;
+  commands::Input input;
+  ASSERT_TRUE(client_->SendKey(key, &output));
+  GetGeneratedInput(&input);
+  EXPECT_FALSE(input.has_caret_revision());
+
+  client_->OnExternalSelectionChange();
+  ASSERT_TRUE(client_->TestSendKey(key, &output));
+  GetGeneratedInput(&input);
+  EXPECT_EQ(input.caret_revision(), 1);
+  ASSERT_TRUE(client_->SendKey(key, &output));
+  GetGeneratedInput(&input);
+  EXPECT_EQ(input.caret_revision(), 1);
+
+  client_->OnExternalSelectionChange();
+  commands::SessionCommand submit;
+  submit.set_type(commands::SessionCommand::SUBMIT);
+  ASSERT_TRUE(client_->SendCommand(submit, &output));
+  GetGeneratedInput(&input);
+  EXPECT_EQ(input.caret_revision(), 2);
+  EXPECT_FALSE(input.has_context());
+}
+
 TEST_F(ClientTest, TestSendKeyWithContext) {
   const int mock_id = 512;
   EXPECT_TRUE(SetupConnection(mock_id));

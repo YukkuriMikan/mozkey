@@ -1250,6 +1250,10 @@ message Input {
   // Context data
   optional Context context = 6;
 
+  // Changes when the application moves its selection independently of the IME.
+  // Also accompanies session commands that have no surrounding-text context.
+  optional uint64 caret_revision = 1001;
+
   // Client capability
   optional Capability capability = 7;
 

@@ -386,6 +386,9 @@ bool Client::CheckVersionOrRestartServer() {
 
 bool Client::EnsureCallCommand(commands::Input *input,
                                commands::Output *output) {
+  if (caret_revision_ != 0) {
+    input->set_caret_revision(caret_revision_);
+  }
   if (!EnsureSession()) {
     LOG(ERROR) << "EnsureSession failed";
     return false;

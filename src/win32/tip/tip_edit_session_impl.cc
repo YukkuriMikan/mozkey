@@ -1106,6 +1106,21 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
   }
   *update_ui = false;
 
+  // The host can move its caret between compositions without sending a key
+  // to the IME. Ignore our own writes, including normal preedit and commit.
+  BOOL selection_changed = FALSE;
+  const HRESULT selection_status =
+      edit_record->GetSelectionStatus(&selection_changed);
+  if (FAILED(selection_status) || selection_changed) {
+    BOOL own_edit = FALSE;
+    if (FAILED(context->InWriteSession(text_service->GetClientID(), &own_edit)) ||
+        !own_edit) {
+      if (auto* private_context = text_service->GetPrivateContext(context)) {
+        private_context->GetClient()->OnExternalSelectionChange();
+      }
+    }
+  }
+
   HRESULT result = S_OK;
 
   {
@@ -1144,10 +1159,8 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
     return result;
   }
 
-  BOOL selection_changed = FALSE;
-  result = edit_record->GetSelectionStatus(&selection_changed);
-  if (FAILED(result)) {
-    return result;
+  if (FAILED(selection_status)) {
+    return selection_status;
   }
   if (selection_changed) {
     // When the selection is changed, make sure the new selection range is

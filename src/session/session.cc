@@ -2077,6 +2077,19 @@ void Session::PrepareRecentCommitContext(const commands::Input& input) {
   const commands::Context& client = input.context();
   const bool starting = context_->state() == ImeContext::PRECOMPOSITION ||
                         context_->state() == ImeContext::DIRECT;
+  if (input.has_caret_revision() && input.caret_revision() != caret_revision_) {
+    caret_revision_ = input.caret_revision();
+    recent_committed_text_.clear();
+    // A pending submit may still belong to the old insertion position.
+    may_remember_commits_ = false;
+    reset_history_at_next_composition_ = true;
+  }
+  if (starting && input.has_key() && reset_history_at_next_composition_) {
+    // Drop the converter's old history segments before OnStartComposition
+    // reconstructs them from the new host text. Never reset an active preedit.
+    context_->mutable_converter()->Reset();
+    reset_history_at_next_composition_ = false;
+  }
   if (input.has_context() || (starting && input.has_key())) {
     const std::optional<int32_t> focus =
         client.has_revision() ? std::optional(client.revision()) : std::nullopt;
@@ -4417,7 +4430,7 @@ bool Session::CommitCandidate(commands::Command* command) {
         // partial suggestion was committed.
         context_->mutable_composer()->DeleteRange(0, consumed_key_size);
         // Don't clear the undo context, which we've just updated.
-        MoveCursorToEndInternal(command, false);
+        MoveCursorToEndInternal(command, /*user_move=*/false);
         // Copy the previous output for Undo.
         *context_->mutable_output() = command->output();
         return true;
@@ -10936,14 +10949,9 @@ bool Session::MoveCursorRight(commands::Command* command) {
   if (CommitIfPassword(command)) {
     return true;
   }
+  const size_t previous_cursor = context_->composer().GetCursor();
   context_->mutable_composer()->MoveCursorRight();
-  ClearUndoContext();
-  if (Suggest(command->input())) {
-    Output(command);
-    return true;
-  }
-  OutputComposition(command);
-  return true;
+  return FinishCursorMove(command, previous_cursor);
 }
 
 bool Session::MoveCursorLeft(commands::Command* command) {
@@ -10966,36 +10974,24 @@ bool Session::MoveCursorLeft(commands::Command* command) {
   if (CommitIfPassword(command)) {
     return true;
   }
+  const size_t previous_cursor = context_->composer().GetCursor();
   context_->mutable_composer()->MoveCursorLeft();
-  ClearUndoContext();
-  if (Suggest(command->input())) {
-    Output(command);
-    return true;
-  }
-  OutputComposition(command);
-  return true;
+  return FinishCursorMove(command, previous_cursor);
 }
 
 bool Session::MoveCursorToEnd(commands::Command* command) {
-  return MoveCursorToEndInternal(command, true);
+  return MoveCursorToEndInternal(command, /*user_move=*/true);
 }
 
 bool Session::MoveCursorToEndInternal(commands::Command* command,
-                                      bool clear_undo) {
+                                      bool user_move) {
   command->mutable_output()->set_consumed(true);
   if (CommitIfPassword(command)) {
     return true;
   }
+  const size_t previous_cursor = context_->composer().GetCursor();
   context_->mutable_composer()->MoveCursorToEnd();
-  if (clear_undo) {
-    ClearUndoContext();
-  }
-  if (Suggest(command->input())) {
-    Output(command);
-    return true;
-  }
-  OutputComposition(command);
-  return true;
+  return FinishCursorMove(command, previous_cursor, user_move);
 }
 
 bool Session::MoveCursorTo(commands::Command* command) {
@@ -11012,15 +11008,10 @@ bool Session::MoveCursorTo(commands::Command* command) {
   if (CommitIfPassword(command)) {
     return true;
   }
+  const size_t previous_cursor = context_->composer().GetCursor();
   context_->mutable_composer()->MoveCursorTo(
       command->input().command().cursor_position());
-  ClearUndoContext();
-  if (Suggest(command->input())) {
-    Output(command);
-    return true;
-  }
-  OutputComposition(command);
-  return true;
+  return FinishCursorMove(command, previous_cursor);
 }
 
 bool Session::MoveCursorToBeginning(commands::Command* command) {
@@ -11028,8 +11019,21 @@ bool Session::MoveCursorToBeginning(commands::Command* command) {
   if (CommitIfPassword(command)) {
     return true;
   }
+  const size_t previous_cursor = context_->composer().GetCursor();
   context_->mutable_composer()->MoveCursorToBeginning();
-  ClearUndoContext();
+  return FinishCursorMove(command, previous_cursor);
+}
+
+bool Session::FinishCursorMove(commands::Command* command,
+                               size_t previous_cursor, bool user_move) {
+  if (user_move) {
+    if (!recent_committed_text_.empty() &&
+        previous_cursor != context_->composer().GetCursor()) {
+      recent_committed_text_.clear();
+      reset_history_at_next_composition_ = true;
+    }
+    ClearUndoContext();
+  }
   if (Suggest(command->input())) {
     Output(command);
     return true;

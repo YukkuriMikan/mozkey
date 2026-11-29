@@ -113,6 +113,7 @@ class Client : public ClientInterface {
   bool EnsureConnection() override;
 
   bool EnsureSession() override;
+  void OnExternalSelectionChange() override { ++caret_revision_; }
 
   bool CheckVersionOrRestartServer() override;
 
@@ -246,6 +247,7 @@ class Client : public ClientInterface {
   void InitDefaultRequest();
 
   uint64_t id_;
+  uint64_t caret_revision_ = 0;
   IPCClientFactoryInterface* client_factory_;
   std::unique_ptr<ServerLauncherInterface> server_launcher_;
   std::unique_ptr<config::Config> preferences_;
