@@ -527,8 +527,7 @@ TEST_F(SessionHandlerTest, ConfigTest) {
     EXPECT_EQ(command.output().config().session_keymap(), config::Config::ATOK);
   }
   {
-    // ATOK assigns a function to ctrl+f7 (precomposition) (KOTOERI doesn't) so
-    // TEST_SEND_KEY should consume it.
+    // The active ATOK binding opens the word registration dialog.
     commands::Command command;
     commands::Input* input = command.mutable_input();
     input->set_id(session_id);

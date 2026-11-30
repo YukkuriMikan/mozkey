@@ -70,6 +70,7 @@ static constexpr char kChromeOsKeyMapFile[] = "system://chromeos.tsv";
 static constexpr char kOverlayHenkanMuhenkanToImeOnOffKeyMapFile[] =
     "system://overlay_henkan_muhenkan_to_ime_on_off.tsv";
 
+static constexpr char kLaunchWordRegisterDialog[] = "LaunchWordRegisterDialog";
 static constexpr char kCommandStringCompositionModeHiragana[] =
     "CompositionModeHiragana";
 static constexpr char kCommandStringCompositionModeFullKatakana[] =
@@ -620,6 +621,8 @@ void KeyMapManager::InitCommandData() {
                           DirectInputState::NONE);
   }
   RegisterDirectCommand("Reconvert", DirectInputState::RECONVERT);
+  RegisterDirectCommand(kLaunchWordRegisterDialog,
+                        DirectInputState::LAUNCH_WORD_REGISTER_DIALOG);
 
   // Precomposition
   RegisterPrecompositionCommand("IMEOff", PrecompositionState::IME_OFF);
@@ -675,8 +678,7 @@ void KeyMapManager::InitCommandData() {
   RegisterPrecompositionCommand("LaunchDictionaryTool",
                                 PrecompositionState::LAUNCH_DICTIONARY_TOOL);
   RegisterPrecompositionCommand(
-      "LaunchWordRegisterDialog",
-      PrecompositionState::LAUNCH_WORD_REGISTER_DIALOG);
+      kLaunchWordRegisterDialog, PrecompositionState::LAUNCH_WORD_REGISTER_DIALOG);
 
   RegisterPrecompositionCommand("Revert", PrecompositionState::REVERT);
   RegisterPrecompositionCommand("CancelLastLearning",
@@ -703,6 +705,8 @@ void KeyMapManager::InitCommandData() {
       CompositionState::FORCE_ZENZ_LIVE_CORRECTION_WITHOUT_FEEDBACK);
   RegisterCompositionCommand("IMEOff", CompositionState::IME_OFF);
   RegisterCompositionCommand("IMEOn", CompositionState::IME_ON);
+  RegisterCompositionCommand(kLaunchWordRegisterDialog,
+                             CompositionState::LAUNCH_WORD_REGISTER_DIALOG);
   RegisterCompositionCommand("InsertCharacter",
                              CompositionState::INSERT_CHARACTER);
   RegisterCompositionCommand("Delete", CompositionState::DEL);
@@ -803,6 +807,8 @@ void KeyMapManager::InitCommandData() {
   RegisterConversionCommand("Backspace", ConversionState::BACKSPACE);
   RegisterConversionCommand("IMEOff", ConversionState::IME_OFF);
   RegisterConversionCommand("IMEOn", ConversionState::IME_ON);
+  RegisterConversionCommand(kLaunchWordRegisterDialog,
+                            ConversionState::LAUNCH_WORD_REGISTER_DIALOG);
   RegisterConversionCommand("InsertCharacter",
                             ConversionState::INSERT_CHARACTER);
   RegisterConversionCommand("InsertSpace", ConversionState::INSERT_SPACE);

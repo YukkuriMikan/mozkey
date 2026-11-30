@@ -8,6 +8,7 @@ Composition	Ctrl b	MoveCursorLeft
 Composition	Ctrl d	Delete
 Composition	Ctrl e	MoveCursorToEnd
 Composition	Ctrl f	MoveCursorRight
+Composition	Ctrl F7	LaunchWordRegisterDialog
 Composition	Ctrl g	Cancel
 Composition	Ctrl h	Backspace
 Composition	Ctrl j	DisplayAsHiragana
@@ -62,6 +63,7 @@ Conversion	Ctrl b	SegmentFocusLeft
 Conversion	Ctrl d	SegmentFocusRight
 Conversion	Ctrl e	ConvertPrev
 Conversion	Ctrl f	SegmentFocusRight
+Conversion	Ctrl F7	LaunchWordRegisterDialog
 Conversion	Ctrl h	Cancel
 Conversion	Ctrl i	SegmentWidthShrink
 Conversion	Ctrl j	DisplayAsHiragana
@@ -121,12 +123,14 @@ Conversion	Up	ConvertPrev
 Conversion	VirtualLeft	SegmentWidthShrink
 Conversion	VirtualRight	SegmentWidthExpand
 Conversion	VirtualEnter	CommitOnlyFirstSegment
+DirectInput	Ctrl F7	LaunchWordRegisterDialog
 DirectInput	Ctrl Shift r	Reconvert
 DirectInput	Hankaku/Zenkaku	IMEOn
 DirectInput	Kanji	IMEOn
 DirectInput	ON	IMEOn
 Precomposition	Backspace	Revert
 Precomposition	Ctrl Backspace	Undo
+Precomposition	Ctrl F7	LaunchWordRegisterDialog
 Precomposition	Ctrl Shift r	Reconvert
 Precomposition	Eisu	ToggleAlphanumericMode
 Precomposition	Hankaku/Zenkaku	IMEOff

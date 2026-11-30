@@ -1392,13 +1392,21 @@ TEST_F(KeyMapTest, LaunchToolTest) {
     EXPECT_EQ(conv_command, PrecompositionState::LAUNCH_CONFIG_DIALOG);
   }
 
-  // http://b/3432829
-  // MS-IME does not have the key-binding "Ctrl F7" in precomposition mode.
-  {
-    KeyMapManager manager(GetDefaultConfig(config::Config::MSIME));
-
-    KeyParser::ParseKey("Ctrl F7", &key_event);
-    EXPECT_FALSE(manager.GetCommandPrecomposition(key_event, &conv_command));
+  ASSERT_TRUE(KeyParser::ParseKey("Ctrl F7", &key_event));
+  for (const auto preset : {config::Config::MSIME, config::Config::ATOK,
+                            config::Config::KOTOERI}) {
+    SCOPED_TRACE(preset);
+    KeyMapManager manager(GetDefaultConfig(preset));
+    const CommandSequence expected = {"LaunchWordRegisterDialog"};
+    CommandSequence sequence;
+    ASSERT_TRUE(manager.GetCommandSequenceDirect(key_event, &sequence));
+    EXPECT_EQ(sequence, expected);
+    ASSERT_TRUE(manager.GetCommandSequencePrecomposition(key_event, &sequence));
+    EXPECT_EQ(sequence, expected);
+    ASSERT_TRUE(manager.GetCommandSequenceComposition(key_event, &sequence));
+    EXPECT_EQ(sequence, expected);
+    ASSERT_TRUE(manager.GetCommandSequenceConversion(key_event, &sequence));
+    EXPECT_EQ(sequence, expected);
   }
 }
 

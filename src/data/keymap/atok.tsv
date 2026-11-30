@@ -2,6 +2,7 @@ status	key	command
 Composition	Backspace	Backspace
 Composition	Ctrl [	Cancel
 Composition	Ctrl @	ConvertToHalfAlphanumeric
+Composition	Ctrl F7	LaunchWordRegisterDialog
 Composition	Ctrl g	Delete
 Composition	Ctrl h	Backspace
 Composition	Ctrl i	ConvertToFullKatakana
@@ -47,6 +48,7 @@ Composition	VirtualEnter	Commit
 Conversion	Backspace	Cancel
 Conversion	Ctrl [	Cancel
 Conversion	Ctrl @	ConvertToHalfAlphanumeric
+Conversion	Ctrl F7	LaunchWordRegisterDialog
 Conversion	Ctrl h	Cancel
 Conversion	Ctrl i	ConvertToFullKatakana
 Conversion	Ctrl k	SegmentWidthShrink
@@ -92,6 +94,7 @@ Conversion	Up	ConvertPrev
 Conversion	VirtualLeft	SegmentWidthShrink
 Conversion	VirtualRight	SegmentWidthExpand
 Conversion	VirtualEnter	CommitOnlyFirstSegment
+DirectInput	Ctrl F7	LaunchWordRegisterDialog
 DirectInput	Hankaku/Zenkaku	IMEOn
 DirectInput	Henkan	IMEOn
 DirectInput	Kanji	IMEOn

@@ -60,6 +60,7 @@ struct DirectInputState {
     COMPOSITION_MODE_FULL_ALPHANUMERIC,
     COMPOSITION_MODE_HALF_ALPHANUMERIC,
     RECONVERT,
+    LAUNCH_WORD_REGISTER_DIALOG,
   };
 };
 
@@ -105,6 +106,7 @@ struct PrecompositionState {
 struct CompositionState {
   enum Commands {
     NONE = 0,
+    LAUNCH_WORD_REGISTER_DIALOG,
     FORCE_ZENZ_LIVE_CORRECTION,
     FORCE_ZENZ_LIVE_CORRECTION_WITHOUT_FEEDBACK,
     IME_OFF,
@@ -157,6 +159,7 @@ struct CompositionState {
 struct ConversionState {
   enum Commands {
     NONE = 0,
+    LAUNCH_WORD_REGISTER_DIALOG,
     FORCE_ZENZ_LIVE_CORRECTION,
     FORCE_ZENZ_LIVE_CORRECTION_WITHOUT_FEEDBACK,
     REVERT_ZENZ_TO_MOZC,  // Restore the underlying ordinary conversion.

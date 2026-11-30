@@ -24898,6 +24898,52 @@ TEST_F(SessionTest, LaunchTool) {
   }
 }
 
+TEST_F(SessionTest, RemappedWordRegistrationShortcut) {
+  MockEngine engine;
+  auto converter = CreateEngineConverterMock(&engine);
+  Session session(engine);
+  InitSessionToDirect(&session);
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.set_session_keymap(config::Config::CUSTOM);
+  config.set_use_live_conversion(false);
+  config.set_custom_keymap_table(
+      "status\tkey\tcommand\n"
+      "DirectInput\tCtrl F8\tLaunchWordRegisterDialog\n"
+      "Precomposition\tCtrl F8\tLaunchWordRegisterDialog\n"
+      "Precomposition\tASCII\tInsertCharacter\n"
+      "Composition\tCtrl F8\tLaunchWordRegisterDialog\n"
+      "Composition\tASCII\tInsertCharacter\n"
+      "Conversion\tCtrl F8\tLaunchWordRegisterDialog\n");
+  session.SetConfig(config);
+  session.SetKeyMapManager(std::make_shared<keymap::KeyMapManager>(config));
+
+  commands::Command command;
+  auto check_shortcut = [&](ImeContext::State state) {
+    ASSERT_EQ(session.context().state(), state);
+    ASSERT_TRUE(TestSendKey("Ctrl F8", &session, &command));
+    EXPECT_TRUE(command.output().consumed());
+    EXPECT_FALSE(command.output().has_launch_tool_mode());
+    const std::string preedit = GetComposition(command);
+    ASSERT_TRUE(SendKey("Ctrl F8", &session, &command));
+    EXPECT_TRUE(command.output().consumed());
+    EXPECT_EQ(command.output().launch_tool_mode(),
+              commands::Output::WORD_REGISTER_DIALOG);
+    EXPECT_EQ(session.context().state(), state);
+    EXPECT_EQ(GetComposition(command), preedit);
+    EXPECT_FALSE(command.output().has_result());
+  };
+  check_shortcut(ImeContext::DIRECT);
+  ASSERT_TRUE(session.IMEOn(&command));
+  ASSERT_TRUE(TestSendKey("Ctrl F7", &session, &command));
+  EXPECT_FALSE(command.output().consumed());
+  check_shortcut(ImeContext::PRECOMPOSITION);
+  InsertCharacterChars("a", &session, &command);
+  check_shortcut(ImeContext::COMPOSITION);
+  ASSERT_TRUE(session.Revert(&command));
+  InitSessionToConversionWithAiueo(&session, converter.get());
+  check_shortcut(ImeContext::CONVERSION);
+}
+
 TEST_F(SessionTest, NotZeroQuerySuggest) {
   MockEngine engine;
   std::shared_ptr<MockConverter> converter = CreateEngineConverterMock(&engine);

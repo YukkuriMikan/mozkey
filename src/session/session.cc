@@ -2834,6 +2834,8 @@ bool Session::ExecuteDirectInputCommand(
       return EchoBackAndClearUndoContext(command);
     case keymap::DirectInputState::RECONVERT:
       return RequestConvertReverse(command);
+    case keymap::DirectInputState::LAUNCH_WORD_REGISTER_DIALOG:
+      return LaunchWordRegisterDialog(command);
   }
 
   return false;
@@ -2981,6 +2983,8 @@ bool Session::ExecuteCompositionCommand(
 
     case keymap::CompositionState::IME_ON:
       return IMEOnWhenAlreadyOn(command);
+    case keymap::CompositionState::LAUNCH_WORD_REGISTER_DIALOG:
+      return LaunchWordRegisterDialog(command);
 
     case keymap::CompositionState::CONVERT_TO_HIRAGANA:
       return ConvertToHiragana(command);
@@ -3140,6 +3144,8 @@ bool Session::ExecuteConversionCommand(
 
     case keymap::ConversionState::IME_ON:
       return IMEOnWhenAlreadyOn(command);
+    case keymap::ConversionState::LAUNCH_WORD_REGISTER_DIALOG:
+      return LaunchWordRegisterDialog(command);
 
     case keymap::ConversionState::CONVERT_TO_HIRAGANA:
       return ConvertToHiragana(command);
