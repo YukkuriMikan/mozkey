@@ -10,8 +10,8 @@
 
 namespace mozc {
 
-// Injects exact-match external entries only after the normal conversion has
-// produced at least one candidate. Never performs filesystem I/O.
+// Adds full-reading candidates from the bundled English spelling list and
+// configured external dictionaries after normal conversion.
 class ExternalDictionaryRewriter final : public RewriterInterface {
  public:
   explicit ExternalDictionaryRewriter(

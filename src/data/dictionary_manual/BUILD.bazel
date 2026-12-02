@@ -32,6 +32,7 @@ package(default_visibility = ["//:__subpackages__"])
 exports_files([
     "domain.txt",
     "general_override.txt",
+    "katakana_english.tsv",
 ])
 
 filegroup(

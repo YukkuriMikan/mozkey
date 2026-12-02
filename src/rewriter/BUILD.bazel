@@ -38,6 +38,7 @@ load(
     "mozc_py_binary",
     "mozc_select_enable_usage_rewriter",
 )
+load("//build_tools:embed_file.bzl", "mozc_embed_file")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -1559,17 +1560,31 @@ mozc_cc_test(
     ],
 )
 
+mozc_embed_file(
+    name = "katakana_english_data",
+    srcs = ["//data/dictionary_manual:katakana_english.tsv"],
+    out = "katakana_english.inc",
+    var_name = "kKatakanaEnglish",
+)
+
 mozc_cc_library(
     name = "external_dictionary_rewriter",
-    srcs = ["external_dictionary_rewriter.cc"],
+    srcs = [
+        "external_dictionary_rewriter.cc",
+        ":katakana_english_data",
+    ],
     hdrs = ["external_dictionary_rewriter.h"],
     deps = [
         ":rewriter_interface",
+        "//base:embedded_file",
+        "//base/strings:japanese",
         "//converter:attribute",
         "//converter:segments",
         "//dictionary:external_dictionary_manager",
         "//protocol:commands_cc_proto",
         "//request:conversion_request",
+        "@com_google_absl//absl/base:no_destructor",
+        "@com_google_absl//absl/strings",
     ],
 )
 

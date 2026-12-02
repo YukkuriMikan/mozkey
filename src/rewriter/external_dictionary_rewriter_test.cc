@@ -79,6 +79,40 @@ TEST_F(ExternalDictionaryRewriterTest, ExactMatchPreservesNativeTop) {
               converter::RankingConstraint::NO_TOP);
 }
 
+TEST_F(ExternalDictionaryRewriterTest, BundledHomophonesWithNoExternalSource) {
+  ExternalDictionaryRewriter bundled(nullptr);
+  for (const char* key : {"らいと", "ライト"}) {
+    Segments segments = OneSegment(key, "ライト");
+    Segment* first = segments.mutable_conversion_segment(0);
+    for (const char* value : {"来斗", "雷斗", "頼人", "right"}) {
+      first->add_candidate()->value = value;
+    }
+    ASSERT_TRUE(bundled.Rewrite(Request(key), &segments));
+    ASSERT_EQ(first->candidates_size(), 6);
+    EXPECT_EQ(first->candidate(0).value, "ライト");
+    EXPECT_EQ(first->candidate(3).value, "light");
+    EXPECT_EQ(first->candidate(3).description, "英語表記");
+    EXPECT_EQ(first->candidate(4).value, "right");
+    EXPECT_FALSE(bundled.Rewrite(Request(key), &segments));
+  }
+}
+
+TEST_F(ExternalDictionaryRewriterTest, SpellingSpansTheWholeTypedPhrase) {
+  Load("おーぷんそーす\t登録済みの候補\n");
+  Segments segments = OneSegment("おーぷん", "オープン");
+  Segment* tail = segments.push_back_segment();
+  tail->set_key("そーす");
+  tail->add_candidate()->value = "ソース";
+  ASSERT_TRUE(rewriter_.Rewrite(Request("おーぷんそーす"), &segments));
+  const Segment& first = segments.conversion_segment(0);
+  ASSERT_EQ(first.candidates_size(), 3);
+  EXPECT_EQ(first.candidate(1).value, "登録済みの候補");
+  EXPECT_EQ(first.candidate(2).value, "open source");
+  EXPECT_EQ(first.candidate(2).key, "おーぷんそーす");
+  EXPECT_EQ(first.candidate(2).effective_converted_segment_count(), 2u);
+  EXPECT_EQ(segments.conversion_segments_size(), 2);
+}
+
 TEST_F(ExternalDictionaryRewriterTest, RequiresExactFullKey) {
   Load("001234\t株式会社山田商事\n");
   Segments segments = OneSegment("00123", "00123");

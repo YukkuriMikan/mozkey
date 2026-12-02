@@ -205,6 +205,21 @@ class ExternalDictionarySessionHandlerE2ETest
 };
 
 TEST_F(ExternalDictionarySessionHandlerE2ETest,
+       BundledEnglishSpellingsWithExternalDictionariesDisabled) {
+  Initialize(true);
+  ASSERT_NE(handler_, nullptr);
+  ASSERT_TRUE(SendConfig(false, ""));
+  commands::Output out;
+  ASSERT_TRUE(ConvertReading("らいと", &out));
+  EXPECT_TRUE(ContainsSurface(out, "light"));
+  EXPECT_TRUE(ContainsSurface(out, "right"));
+  ASSERT_TRUE(ConvertReading("こんせんと", &out));
+  EXPECT_TRUE(ContainsSurface(out, "outlet"));
+  ASSERT_TRUE(ConvertReading("おーぷんそーす", &out));
+  EXPECT_TRUE(ContainsSurface(out, "open source"));
+}
+
+TEST_F(ExternalDictionarySessionHandlerE2ETest,
        ExistingSessionConfigEnableReplaceAndDisable) {
   const std::string original = "外部辞書セッション候補甲";
   const std::string replacement = "外部辞書セッション候補乙";

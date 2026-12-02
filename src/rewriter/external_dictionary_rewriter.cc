@@ -1,11 +1,19 @@
 // Copyright 2026 Mozkey contributors.
 #include "rewriter/external_dictionary_rewriter.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
+#include "absl/base/no_destructor.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/string_view.h"
+#include "absl/strings/strip.h"
+#include "base/embedded_file.h"
+#include "base/strings/japanese.h"
 #include "converter/attribute.h"
 #include "converter/candidate.h"
 #include "converter/segments.h"
@@ -14,11 +22,35 @@
 #include "request/conversion_request.h"
 
 namespace mozc {
+namespace {
+
+#include "rewriter/katakana_english.inc"
+
+// Rows are sorted by their UTF-8 katakana headword. The views refer to the
+// embedded file throughout the lifetime of the process.
+absl::string_view LookupEnglishSpellings(absl::string_view key) {
+  // Every accepted hiragana or katakana headword begins with UTF-8 byte E3.
+  if (key.empty() || static_cast<unsigned char>(key.front()) != 0xe3) return {};
+  static const absl::NoDestructor<std::vector<absl::string_view>> rows(
+      absl::StrSplit(LoadEmbeddedFile(kKatakanaEnglish), '\n',
+                     absl::SkipEmpty()));
+  const std::string katakana = japanese::HiraganaToKatakana(key);
+  const auto it = std::lower_bound(rows->begin(), rows->end(), katakana);
+  if (it == rows->end()) return {};
+  absl::string_view line = *it;
+  if (!absl::ConsumePrefix(&line, katakana) ||
+      !absl::ConsumePrefix(&line, "\t")) {
+    return {};
+  }
+  return line;
+}
+
+}  // namespace
 
 int ExternalDictionaryRewriter::capability(
     const ConversionRequest& request) const {
-  if (!manager_ || request.request_type() != ConversionRequest::CONVERSION ||
-      request.incognito_mode() || request.context().is_private_input() ||
+  if (request.request_type() != ConversionRequest::CONVERSION ||
+      request.context().is_private_input() ||
       request.context().input_field_type() == commands::Context::PASSWORD ||
       request.options().used_in_predictor_realtime_conversion) {
     return RewriterInterface::NOT_AVAILABLE;
@@ -40,8 +72,13 @@ bool ExternalDictionaryRewriter::Rewrite(
   const size_t span = segments->conversion_segments_size();
   if (span > kMaxExternalSegmentSpan) return false;
 
-  const auto snapshot = manager_->GetSnapshot();
-  if (snapshot->entries.empty()) return false;
+  const absl::string_view spellings = LookupEnglishSpellings(request.key());
+  const auto snapshot = manager_ && !request.incognito_mode()
+                            ? manager_->GetSnapshot()
+                            : nullptr;
+  if (spellings.empty() && (!snapshot || snapshot->entries.empty())) {
+    return false;
+  }
 
   std::string full_key;
   std::string native_top_value;
@@ -59,30 +96,29 @@ bool ExternalDictionaryRewriter::Rewrite(
   if (full_key.empty() || full_key != request.key()) return false;
 
   Segment* segment = segments->mutable_conversion_segment(0);
-  const auto found = snapshot->entries.find(full_key);
-  const auto prefix_values = snapshot->LookupPrefix(full_key);
-  if (found == snapshot->entries.end() && prefix_values.empty()) return false;
-
-  // Preserve Phase 1 placement for exact matches. Prefix matches follow exact
-  // matches, never replacing the native top or an existing identical candidate.
   size_t insertion_index = 1;
   bool changed = false;
-  const auto insert = [&](const std::string& value, bool prefix) {
+  const auto insert = [&](absl::string_view value, absl::string_view description,
+                          bool promote_existing) {
     // The concatenation of existing top candidates is already selectable.
     // Avoid a duplicate full-reading surface across multiple segments.
     if (value == native_top_value) return;
-    bool already_present = false;
     for (size_t i = 0; i < segment->candidates_size(); ++i) {
       const converter::Candidate& existing = segment->candidate(i);
       if (existing.value == value &&
           (span == 1 ||
            (existing.key == full_key &&
             existing.effective_converted_segment_count() == span))) {
-        already_present = true;
-        break;
+        if (promote_existing && i >= insertion_index) {
+          if (i > insertion_index) {
+            segment->move_candidate(i, insertion_index);
+            changed = true;
+          }
+          ++insertion_index;
+        }
+        return;
       }
     }
-    if (already_present) return;
 
     converter::Candidate* candidate =
         segment->insert_candidate(static_cast<int>(insertion_index));
@@ -104,17 +140,30 @@ bool ExternalDictionaryRewriter::Rewrite(
     candidate->cost = base.cost;
     candidate->wcost = base.wcost;
     candidate->structure_cost = base.structure_cost;
-    candidate->description = prefix ? "外部辞書（前方一致）" : "外部辞書";
+    candidate->description = description;
     candidate->attributes |= converter::Attribute::NO_LEARNING |
                              converter::Attribute::NO_VARIANTS_EXPANSION |
                              converter::Attribute::NO_MODIFICATION;
     candidate->ranking_constraints |= converter::RankingConstraint::NO_TOP;
     changed = true;
   };
-  if (found != snapshot->entries.end()) {
-    for (const std::string& value : found->second) insert(value, false);
+  if (snapshot && !snapshot->entries.empty()) {
+    const auto found = snapshot->entries.find(full_key);
+    if (found != snapshot->entries.end()) {
+      for (const auto& value : found->second) insert(value, "外部辞書", false);
+    }
+    for (const auto& value : snapshot->LookupPrefix(full_key)) {
+      insert(value, "外部辞書（前方一致）", false);
+    }
   }
-  for (const std::string& value : prefix_values) insert(value, true);
+  if (!spellings.empty()) {
+    // Retain the leading native alternatives and any configured overlay.
+    insertion_index = std::max(insertion_index,
+                               std::min<size_t>(3, segment->candidates_size()));
+    for (auto value : absl::StrSplit(spellings, '\t')) {
+      insert(value, "英語表記", true);
+    }
+  }
   return changed;
 }
 

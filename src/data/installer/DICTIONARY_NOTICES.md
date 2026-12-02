@@ -107,6 +107,28 @@ release source commit. Generated outputs are not tracked in Git by default.
   the Mozkey source tree; no additional external source declared for this
   generated component.
 
+## Katakana to English spelling list
+
+The bundled `katakana_english.tsv` is adapted by the Mozkey contributors
+from Japanese entries written by the contributors to English Wiktionary,
+using Tatu Ylönen's Wiktextract data distributed by Kaikki.org.
+The adapted list is distributed under the
+[Creative Commons Attribution-ShareAlike 4.0 International license](https://creativecommons.org/licenses/by-sa/4.0/).
+Each first-column headword identifies its [original entry and revision history](https://en.wiktionary.org/wiki/Special:Search).
+For example, see the [ライト entry](https://en.wiktionary.org/wiki/ライト#Japanese)
+and [its contributors](https://en.wiktionary.org/w/index.php?title=ライト&action=history).
+
+Mozkey selects direct English borrowings and documented alternative spellings,
+groups homophones and adds reviewed equivalents for some abbreviations and
+words whose Japanese meanings differ from their origins. The source of the
+adaptation is [available in the Mozkey repository](https://github.com/YukkuriMikan/YmKey/blob/main/src/data/dictionary_manual/katakana_english.tsv).
+
+- Dataset and extractor credits: <https://kaikki.org/dictionary/Japanese/>
+- Input: <https://kaikki.org/dictionary/Japanese/kaikki.org-dictionary-Japanese.jsonl.gz>
+- Compressed input SHA-256, retrieved 2026-12-02: `1e0b1e48498e5af6665bad258c5b713b824ff6cc8f6b7d8d9e33c2ad89838158`
+- Regenerate from that input at the repository root with
+  `python tools/dictionary/generate_katakana_english.py INPUT.jsonl.gz src/data/dictionary_manual/katakana_english.tsv`.
+
 ## Redistribution and other dependencies
 
 This file should be supplied **with the binary package**, not merely linked
