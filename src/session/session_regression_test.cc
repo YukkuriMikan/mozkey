@@ -50,6 +50,7 @@
 #include "protocol/config.pb.h"
 #include "request/request_test_util.h"
 #include "session/ime_context.h"
+#include "session/keymap.h"
 #include "session/session.h"
 #include "session/session_handler.h"
 #include "testing/gunit.h"
@@ -162,6 +163,18 @@ class SessionRegressionTest : public testing::TestWithTempUserProfile {
     auto table = std::make_shared<composer::Table>();
     table->InitializeWithRequestAndConfig(request, config_);
     session_->SetTable(table);
+  }
+
+  void StartDelayedLiveSession(config::Config::SessionKeymap preset) {
+    ResetSession();
+    InitSessionToPrecomposition(session_.get());
+    config::Config config = config::ConfigHandler::GetCopiedConfig();
+    config.set_session_keymap(preset);
+    config.set_use_live_conversion(true);
+    config.set_use_zenz_live_correction(false);
+    config.set_live_conversion_delay_msec(228);
+    session_->SetConfig(config);
+    session_->SetKeyMapManager(std::make_shared<keymap::KeyMapManager>(config));
   }
 
   const testing::MockDataManager data_manager_;
@@ -277,6 +290,70 @@ TEST_F(SessionRegressionTest, SpaceOnEitherSideOfLiveConversionCallback) {
     ASSERT_TRUE(session_->SendCommand(&callback));
     EXPECT_EQ(GetComposition(callback), manual_result);
     EXPECT_FALSE(callback.output().live_conversion());
+  }
+}
+
+TEST_F(SessionRegressionTest, TransliterateWholeReadingAfterLiveConversion) {
+  struct Case {
+    const char* input;
+    const char* key;
+    const char* expected;
+  };
+  const Case cases[] = {{"aaa", "F7", "アアア"},    {"liie", "F6", "ぃいえ"},
+                        {"liie", "F7", "ィイエ"},   {"liie", "F8", "ｨｲｴ"},
+                        {"liie", "F9", "ｌｉｉｅ"}, {"liie", "F10", "liie"}};
+  for (const auto preset : {config::Config::MSIME, config::Config::KOTOERI}) {
+    for (const Case& example : cases) {
+      SCOPED_TRACE(preset);
+      SCOPED_TRACE(example.input);
+      SCOPED_TRACE(example.key);
+      StartDelayedLiveSession(preset);
+      commands::Command command;
+      InsertCharacterChars(example.input, &command);
+      commands::Command timer;
+      timer.mutable_input()->set_type(commands::Input::SEND_COMMAND);
+      *timer.mutable_input()->mutable_command() =
+          command.output().callback().session_command();
+      ASSERT_TRUE(session_->SendCommand(&timer));
+      ASSERT_TRUE(timer.output().live_conversion());
+      ASSERT_TRUE(SendKey(example.key, &command));
+      EXPECT_EQ(GetComposition(command), example.expected);
+      EXPECT_FALSE(command.output().has_result());
+      EXPECT_FALSE(command.output().live_conversion());
+      timer.clear_output();
+      ASSERT_TRUE(session_->SendCommand(&timer));
+      EXPECT_EQ(GetComposition(timer), example.expected);
+      ASSERT_TRUE(SendKey("Enter", &command));
+      EXPECT_EQ(command.output().result().value(), example.expected);
+    }
+  }
+}
+
+TEST_F(SessionRegressionTest, TransliterateFocusedSegmentAfterManualConversion) {
+  for (const bool timer_first : {false, true}) {
+    SCOPED_TRACE(timer_first);
+    StartDelayedLiveSession(config::Config::MSIME);
+    commands::Command command;
+    InsertCharacterChars("liie", &command);
+    ASSERT_TRUE(command.output().live_conversion_pending());
+    if (timer_first) {
+      commands::Command timer;
+      timer.mutable_input()->set_type(commands::Input::SEND_COMMAND);
+      *timer.mutable_input()->mutable_command() =
+          command.output().callback().session_command();
+      ASSERT_TRUE(session_->SendCommand(&timer));
+      ASSERT_TRUE(SendKey("Space", &command));  // First Space keeps the preview.
+      ASSERT_TRUE(command.output().live_conversion());
+    }
+    ASSERT_TRUE(SendKey("Space", &command));
+    ASSERT_FALSE(command.output().live_conversion());
+    ASSERT_EQ(command.output().preedit().segment_size(), 2);
+    const std::string first = command.output().preedit().segment(0).value();
+    ASSERT_TRUE(SendKey("Right", &command));
+    ASSERT_TRUE(SendKey("F7", &command));
+    ASSERT_EQ(command.output().preedit().segment_size(), 2);
+    EXPECT_EQ(command.output().preedit().segment(0).value(), first);
+    EXPECT_EQ(command.output().preedit().segment(1).value(), "イエ");
   }
 }
 

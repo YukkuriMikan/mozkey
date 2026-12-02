@@ -1732,6 +1732,28 @@ bool IsPureSpaceKey(const commands::KeyEvent& key,
          (KeyEventUtil::GetModifiers(key) & ~ignored_modifiers) == 0;
 }
 
+bool IsTransliterationCommand(keymap::ConversionState::Commands command) {
+  using State = keymap::ConversionState;
+  switch (command) {
+    case State::CONVERT_TO_HIRAGANA:
+    case State::CONVERT_TO_FULL_KATAKANA:
+    case State::CONVERT_TO_HALF_KATAKANA:
+    case State::CONVERT_TO_HALF_WIDTH:
+    case State::CONVERT_TO_FULL_ALPHANUMERIC:
+    case State::CONVERT_TO_HALF_ALPHANUMERIC:
+    case State::SWITCH_KANA_TYPE:
+    case State::DISPLAY_AS_HIRAGANA:
+    case State::DISPLAY_AS_FULL_KATAKANA:
+    case State::DISPLAY_AS_HALF_KATAKANA:
+    case State::TRANSLATE_HALF_WIDTH:
+    case State::TRANSLATE_FULL_ASCII:
+    case State::TRANSLATE_HALF_ASCII:
+      return true;
+    default:
+      return false;
+  }
+}
+
 bool PassThroughMayChangeDocument(const commands::KeyEvent& key) {
   return !IsPureModifierKeyEvent(key) &&
          !(KeyEventUtil::GetModifiers(key) & commands::KeyEvent::KEY_UP);
@@ -3455,6 +3477,16 @@ bool Session::SendKeyConversionState(commands::Command* command) {
   // sequence dispatcher responsible for executing macro continuations.
   // This must precede generic live-conversion promotion/feedback rejection.
   if (key_command == keymap::ConversionState::BACKSPACE) {
+    return ExecuteCommandSequence(command_sequence, command);
+  }
+
+  if (live_keymap_active && IsTransliterationCommand(key_command)) {
+    // Automatic segmentation is only a preview. Run the resolved command on
+    // the original composer, just as if the live timer had not fired yet.
+    SetPendingZenzFeedbackRejected("explicit_conversion_after_zenz");
+    ClearLiveConversionState();
+    SetSessionState(ImeContext::COMPOSITION, context_.get());
+    context_->mutable_converter()->Cancel();
     return ExecuteCommandSequence(command_sequence, command);
   }
 

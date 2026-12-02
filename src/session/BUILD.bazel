@@ -509,6 +509,7 @@ mozc_cc_test(
     shard_count = 8,
     deps = [
         ":ime_context",
+        ":keymap",
         ":session",
         ":session_handler",
         "//composer:key_parser",

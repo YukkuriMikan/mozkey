@@ -885,6 +885,8 @@ Conversion + Ctrl Shift Space -> ForceZenzLiveCorrectionWithoutFeedback
 
 ### ライブ変換・Zenz補正中のキー設定
 
+ライブ変換の表示中に F6～F10 で文字種を変換すると、入力全体が対象になります。たとえば「あああ」は F7 で「アアア」、ローマ字で `aaa` と入力した場合は F10 で `aaa` になります。手動変換に切り替えた後は、フォーカス中の文節が対象です。
+
 キー設定には「ライブ変換中」（`LiveConversion`）と「Zenz補正中」（`ZenzConversion`）があります。前者は Mozc のライブ変換中、後者は Zenz の補正結果が表示されている間に適用されます。
 
 #### ライブ変換中のサジェストの選択・確定
