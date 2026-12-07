@@ -24,6 +24,13 @@ human contributors. They are guidance, not a sandbox or an automated gate.
 
 ## Development workflow
 
+When merging from `koyasi777/mozkey`, compare upstream changes with features
+implemented locally, including changes that Git merges without a conflict.
+When upstream implements the same feature, adopt its implementation and remove
+the duplicate fork code. For partial overlap, keep only the part of the
+requested behavior that upstream does not provide. Verify the integrated
+behavior through the relevant Windows tests.
+
 1. Inspect the actual source, callers, platform build selection and relevant
    tests. Distinguish facts, hypotheses and unknowns before changing code.
 2. Keep changes scoped; preserve existing input behavior, learning semantics,

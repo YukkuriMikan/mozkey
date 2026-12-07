@@ -131,6 +131,8 @@ git log --oneline main..upstream/main
 git merge --no-ff --no-commit upstream/main
 ```
 
+Check for features that now have an upstream implementation and apply the
+[fork's upstream preference](../AGENTS.md#development-workflow).
 Review the combined changes and resolve any conflicts, including newly added
 workflows or platform-specific build targets. This fork builds Windows x64
 locally. After running the build and tests above, commit the merge and push
