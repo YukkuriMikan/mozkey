@@ -19,6 +19,8 @@
 
 Mozkey（もずきー）は [google/mozc](https://github.com/google/mozc) をベースにした非公式フォークです。
 
+このリポジトリは [koyasi777/mozkey](https://github.com/koyasi777/mozkey) の Windows x64 向けフォークです。親プロジェクトの更新に、このフォークの入力操作・辞書の変更を統合しています。この版のインストーラーはローカルで作成できます。[ビルドと公式更新の取り込み手順](docs/build_mozc_in_windows.md)
+
 Mozkey は、Mozc の通常変換を基盤に、遅延付きライブ変換、ローカル Zenz による文脈補正、縦書き対応、柔軟な外観・入力操作のカスタマイズを組み合わせた日本語入力ソフトウェアです。Mozc の変換資産を活かしながら、候補の表示方法から学習の仕組みまで、使い手に合わせて調整できます。
 
 本プロジェクトは Google 日本語入力ではありません。
@@ -34,7 +36,7 @@ upstream Mozc との追従性および既存インストールとの互換性を
 - **確定した文章を次の変換に利用**。同じ入力欄で最後に確定してから60秒間、直近64文字をメモリに保持します。アプリがカーソル直前の文章を取得できない場合や、一致する末尾しか返さない場合に、通常変換とライブ変換の文脈を補います。Windows 版では、クリックや矢印キーなどによるカーソル移動を検知すると、それまでの確定履歴を破棄します。移動先でアプリから取得できた前後の文章は引き続き利用します。パスワード欄、プライベート入力欄、シークレットモードでは保持しません。
 - **遅延付きライブ変換とルビ表示：** スペースキーを押す前から未確定文字列を変換。開始までの待機時間や文字数、読みを示すルビ風の表示を調整できます。
 - **Mozc と Zenz の二層構成：** Mozc の通常変換を維持しながら、ローカルの Zenz で文脈に応じた補正を追加。補正が適さない場合は Mozc の結果へ戻せます。
-- **文脈と表記を尊重する補正：** 前後の文脈を利用し、助詞・機能語や文節のつながりを改善。ユーザー辞書に加え、システム辞書由来の人名・地名・組織名などの固有名詞、英字・技術用語、数字、記号の表記を不用意に置き換えないための保護も備えています。ただし、一般表現と競合する一部の地名は、Zenz の文脈補正を妨げないよう強制保護の対象から除外しています。
+- **文脈と表記を尊重する補正：** 前後の文脈を利用し、助詞・機能語や文節のつながりを改善。ユーザー辞書に加え、システム辞書由来の人名・組織名などの固有名詞、英字・技術用語、数字、記号の表記を不用意に置き換えないための保護も備えています。一般表現との曖昧性を考慮し、地名のみと判定されたシステム辞書由来の固有名詞スパンの強制保護は既定で無効化しています。
 - **Zenz 補正結果の採用条件：** 厳密な読み保持と、Zenz が絵文字を意図せず追加・変更・削除することを抑制する設定を用意。自動ライブ補正と手動補正の両方に適用できます。
 - **選べる Zenz の表示タイミング：** 通常のライブ変換結果を先に表示する動作に加え、Zenz の応答を一定時間待ってから表示する方式も選択できます。
 - **学習と候補のコントロール：** Zenz の採用・却下フィードバック、保存済み結果の再利用、Mozc 変換履歴への学習を個別に設定。表示中の Zenz 補正は `Ctrl+Delete` で明示的にブロックでき、学習データの管理、通常候補の履歴削除・非表示、確定直後の取り消しにも対応します。
@@ -143,12 +145,15 @@ Windows の `universal` MSI は、製品全体が x64 / ARM64 の両方でネイ
 - Windows 版の「辞書」タブに読み取り専用の辞書コスト検索を追加。システム辞書・ユーザー辞書を読みの完全一致で検索し、単語コスト・左右文脈ID・属性ビットを確認可能。辞書や学習内容は変更しない
 - ライブ変換機能を追加。未確定文字列を自動変換し、確定前の読みをルビ風 overlay で表示
 - ライブ変換は設定画面から ON/OFF、変換開始までの遅延時間、変換開始の最小文字数を変更可能
+- Windows / macOS 版の辞書ツール・単語登録、および Windows 版の辞書コスト検索では、全体の設定にかかわらずライブ変換を自動的に無効化。通常の変換操作は維持し、他のアプリケーションでのライブ変換には影響しない
+- `こまんど` の変換候補から、設定画面を開かずにライブ変換と Zenz ライブ補正を個別に ON/OFF 可能
 - ハイフンなし7桁の郵便番号（例：`1000001`）を、既存の郵便番号辞書を使って住所へ変換可能。ライブ変換では数字表記を第1候補に保ち、キー設定の `ConvertNext`（次候補、標準では Space）で住所などの後続候補を選択可能
 - ライブ変換を使わない場合も、既定で初回の変換操作で第1候補のまま候補ウィンドウを開ける（設定で無効化可能）
 - ライブ変換は入力直後の不要な変換ちらつきを抑えるため、文字入力後に短いデバウンスを挟んで実行
 - ローマ字入力中、単なる未解決の Roman suffix では直前の passive suggestion を保持して候補ウィンドウのちらつきを抑制。一方、カスタムローマ字規則の「曖昧なローマ字規則の途中表示」によって有効な読みが現れ、予測クエリが変化した場合は、suffix が未解決のままでもサジェストを更新。候補へ移動する場合は画面に表示中の候補集合を使用
 - ライブ変換中も画面に表示されたサジェストに対するキー操作を優先。専用キー割り当てと通常の変換・編集操作は維持
 - 未解決ローマ字の入力中、表示中の英字救済候補が古くなった場合はサジェストを更新し、候補の表示・選択・確定の整合性を維持（例：`AIde` → `AIdev`）
+- Shift キーによる2文字以上の連続大文字入力から日本語入力へ自動復帰した際、推測に基づく英字救済サジェストを最大15文字に制限し、長い日本語入力中に不要な英字候補が表示され続けることを防止
 - 日本語と英字の混在入力では、条件を満たす `もうGoogle` を `mouGoogle` より優先。短い読みの `iPhone` / `iPad` などや未知語の `azooKey` は元の英字表記を優先
 - 明示的に選んで確定したサジェストについて、候補が持つ全文の読みと、通常変換で検証できた文節・候補順位を使ってユーザーセグメント履歴の学習を補強。確定結果やサジェスト履歴は従来どおり維持し、検証できない文節や順位は推測で学習しない
 - デフォルトでは 1 文字だけの未確定文字列で、助詞などの誤変換を避けるためライブ変換を実行しない
@@ -172,6 +177,7 @@ Windows の `universal` MSI は、製品全体が x64 / ARM64 の両方でネイ
 - 英字入力から明示的にひらがなへ切り替えた際は、切り替え前の英字救済サジェストを無効化し、未確定文字列を維持
 - Windows 版の設定画面から、Mozkey を Windows の既定 IME として明示的に設定し、変更前の既定 IME 設定へ戻せるボタンを追加
 - Windows 版の設定画面から、タスクバーや IME 一覧に表示される Mozkey の IME アイコンを、既定 / モノクロ（ライト・ダーク対応）/ モノクロ（黒）/ モノクロ（白）から選択可能
+- Windows 版では、IME が無効状態（`×` 表示）でもタスクバーの入力モードアイコンを右クリックして、設定・辞書ツール・単語登録・バージョン情報・ヘルプにアクセス可能。入力モードの変更は無効状態の間は引き続き制限
 - Windows Search などの immersive TSF ホストでは、候補ウィンドウ・サジェストウィンドウ・ライブ変換中のルビをホストプロセス内の renderer 経路で表示し、前面表示とマウス操作を安定化。未選択のサジェストは mouse-down だけで通常変換へ移行せず、mouse-up で実際に押したサジェストを確定
 - Windows / macOS 版の候補ウィンドウ・サジェストウィンドウ・ライブ変換中のルビ表示について、ライト / ダーク / 自動（システムテーマに合わせる）/ カスタム配色、サイズ、角丸、透明度、影を設定画面から個別に調整可能。新規設定では3項目とも「自動」が既定
 - Windows 版のルビ表示は、表示先モニターの DPI に合わせて位置・サイズを補正し、左右の余白、上下の余白、入力文字との距離を設定可能
@@ -244,9 +250,9 @@ Windows の `universal` MSI は、製品全体が x64 / ARM64 の両方でネイ
 - ASCII の数字リテラル（符号付き整数・小数を含む）について、通常 Mozc の preedit から抽出する場合は、出力に数字があるだけでは保護せず、変換セグメントの読み側にも対応する数値トークンが確認できる場合に保護する。ユーザー辞書由来など、別の根拠に基づく保護は維持する。保護対象の数字は Zenz prompt 内で placeholder 化せず、`100円` や `スマートフォン1台` のような明示入力数字と非日本語の隣接境界を維持する。一方、`いつかきっと` → `5日キット` のように読みから生成された数字は Zenz の補正を妨げない。同じ数字が混在する場合は、安全に対応位置を確認できる範囲だけ読み由来の数字の変更を許可する
 - Zenz が `（ ）` / `( )`、`？` / `?`、`！` / `!`、`：` / `:` などの記号幅・記号スタイルを正規化して返した場合でも、元の未確定文字列または通常 Mozc ライブ変換結果でユーザーが使っていた表記へ復元
 - Zenz が左文脈などから `！` / `!`、`？` / `?`、`。`、`…`、`〜` などの文末・表現記号を、現在の未確定文字列または通常 Mozc ライブ変換結果の末尾にある数を超えて追加した場合は、余分な末尾記号だけを抑制し、漢字・語彙などの補正結果は保持
-- 日本語のみのユーザー辞書語は、自然な読みを Zenz prompt に残したまま、Zenz 応答後に表記の境界を検証し、余分なかな付着を安全に修復できる場合だけ採用するようにした
-- システム辞書由来の固有名詞について、Mozc が実際に選択した候補の品詞・読み・表記・位置情報を検証し、人名・地名・組織名などの不用意な書き換えを抑制。すべての固有名詞を無条件に固定するものではない
-- 地名を表す単一辞書ノードで、地域固有名詞の品詞と、市・区・県・町・駅などの接尾辞種別・読み・表記が整合する場合も固有名詞候補として認識。一方、`あきたし / 秋田市` や `さくし / 佐久市` など、一般表現と競合する監査済みの60組は読みと表記の組で強制保護を除外し、Zenz による文脈補正の余地を残す
+- 日本語のみのユーザー辞書語は、自然な読みを Zenz prompt に残し、実際の辞書ノード経路または表示文節と整合する明示登録を根拠に保護。未採用の自動生成活用形による過剰保護を抑え、Zenz 採用前に保護対象の出現位置・表記・境界を検証する
+- システム辞書由来の固有名詞について、Mozc が実際に選択した候補の品詞・読み・表記・位置情報を検証し、人名・組織名などの不用意な書き換えを抑制。すべての固有名詞を無条件に固定するものではない
+- 地名を表す単一辞書ノードで、地域固有名詞の品詞と、市・区・県・町・駅などの接尾辞種別・読み・表記が整合する場合も固有名詞候補として認識。地名のみと判定されたスパンの強制保護は既定で無効化し、Zenz による文脈補正の余地を残す。地名保護を再有効化した場合も、監査済みの60組の曖昧な読み・表記の例外は維持
 - 検証済みの姓名に限り、Zenz への入力中で読みと表記を自然な代理語へ一時的に置き換え、応答後に元の姓名へ復元。出現回数・復元条件などを確認し、安全に復元できない場合は通常 Mozc の変換結果を維持。地名や組織名は代理語化しない
 - Zenz prompt に使う左文脈は sanitizer を通し、URL、email、file path、token、長い数字列など sensitive-like な文脈は prompt に含めない
 - Zenz feedback は full-sequence 単位だけを保存し、raw left context や segment-local feedback は保存せず、非可逆な context class のみを保存
@@ -569,6 +575,8 @@ Windows 版では、**Mozkey プロパティ →「辞書」タブ → 最下部
 
 ライブ変換は設定画面から ON/OFF を切り替えられます。また、変換開始までの遅延時間と、ライブ変換を開始する最小文字数も設定画面から変更できます。
 
+また、`こまんど` と入力して変換すると、「【ライブ変換をオン】／【ライブ変換をオフ】」「【Zenzライブ補正をオン】／【Zenzライブ補正をオフ】」のコマンド候補から、設定画面を開かずに両機能を個別に切り替えられます。設定値は独立して保持されますが、Zenz の自動ライブ補正には両方を有効にする必要があります。コマンド自体は文字として入力されません。
+
 ### ハイフンなし郵便番号の変換
 
 「郵便番号変換」が有効な場合、`100-0001` のような従来のハイフン付き郵便番号に加えて、`1000001` のような**ハイフンなし7桁**からも住所候補（例：`東京都千代田区千代田`）を取得できます。全角数字で入力した場合も、変換用のキーを正規化して扱います。既存のハイフン付き郵便番号辞書を検索時に参照する方式で、住所エントリを二重登録するものではありません。
@@ -647,9 +655,11 @@ ASCII の数字リテラルは、Latin / technical identity とは別に扱い�
 
 さらに、Zenz が左文脈の文体などを引き継いで、現在の未確定文字列や通常 Mozc ライブ変換結果にない文末・表現記号を末尾へ追加する場合があります。Mozkey は `！` / `!`、`？` / `?`、`。`、`…`、`〜` などについて、現在の未確定文字列と通常 Mozc ライブ変換結果の末尾に既にある数を上限として、超過した末尾記号だけを採用前に取り除きます。これにより、漢字・語彙などの Zenz 補正は残しつつ、文脈だけから追加された余分な末尾記号を抑制します。文中の記号はこの repair の対象にしません。
 
-日本語のみのユーザー辞書語は、自然な読みを Zenz prompt に残したまま、Zenz 応答後に表記の境界を検証します。たとえば保護対象の直後に余分なかなが付着した場合は、安全に修復できる場合だけ採用し、修復できない場合は通常の Mozc ライブ変換結果に戻します。
+日本語のみのユーザー辞書語は、自然な読みを Zenz prompt に残します。通常 Mozc が選択した候補の辞書ノード経路から読み・表記・位置が整合する辞書語を保護し、経路情報がなくても明示登録語が表示文節の読み・表記と安全に対応する場合は保護対象にできます。辞書検索で自動生成された活用形が見つかるだけでは、保護の根拠にしません。例えば、形容詞「よい」の登録だけを理由に、別の文法構造である「風邪ひかないように」の「ように」に対する文脈補正が妨げられることを抑制します。
 
-Zenz が保護対象の表記を落としたり変更したりし、placeholder 復元や安全な repair でも必要な出現数を満たせない場合、その Zenz 結果は採用せず、通常の Mozc ライブ変換結果を表示します。保護対象はユーザー辞書に登録されている全候補ではなく、現在の通常ライブ変換結果に実際に現れた表記です。
+位置付きの保護対象については、Zenz 応答に対する既存の表記修復などを経た最終結果で、元の辞書語の出現箇所・表記・境界が維持されているかを検証します。同じ表記が別の箇所に残っているだけでは十分ではありません。安全な対応付けを確認できない場合は補正を採用せず、通常の Mozc ライブ変換結果を維持します。ASCII / mixed-script 表記などの既存の保護・placeholder 復元は引き続き適用されます。
+
+ユーザー辞書への登録自体は第1候補への固定を意味しません。この保護の改善は通常変換のコスト計算や順位決定を変更するものではなく、Zenz の補正採用時の保護範囲を適切に判断するためのものです。
 
 Zenz ライブ補正は password field では実行されません。また、入力途中の raw romaji のように日本語文字シグナルを含まない読みは補正対象外です。日本語文字を含む英字混じりの入力は、privacy gate を通る場合に限り補正対象になり得ます。
 
@@ -657,11 +667,13 @@ Windows TSF の password input scope と macOS の Secure Event Input では、a
 
 #### システム辞書由来の固有名詞と検証済み姓名の保護
 
-Zenz が、Mozc の通常変換で正しく選択された人名・地名・組織名などを別の表記へ変更してしまう場合があります。Mozkey は、実際に選択された候補の辞書ノードから品詞・読み・表記・位置情報を調べ、固有名詞として十分な根拠を確認できた部分を保護します。ユーザー辞書の登録語は、従来からの別の保護経路でも扱います。
+Zenz が、Mozc の通常変換で正しく選択された人名・地名・組織名などを別の表記へ変更してしまう場合があります。Mozkey は、実際に選択された候補の辞書ノードから品詞・読み・表記・位置情報を調べ、十分な根拠があり、保護方針の対象となる固有名詞スパンを保護します。ユーザー辞書の登録語は、従来からの別の保護経路でも扱います。
 
 地名については、複数ノードの「秋田 + 市」のような構成に加え、単一の辞書ノードが「秋田市」を表す場合にも対応しています。単一ノードでは地域固有名詞の左品詞と、`区`・`市`・`府`・`村`・`町`・`県`・`郡`・`駅`の種別を持つ地域接尾辞の右品詞を照合し、読み・表記の末尾がその種別と整合する場合だけ固有名詞候補として認識します。単に表記が「市」などで終わるだけでは保護根拠にしません。
 
-ただし、辞書上の地名であることは、入力文中でも地名が正解であることを意味しません。例えば `あきたし` は「秋田市」と「飽きたし」の両方に解釈できます。Mozkey は辞書監査で一般語・活用形との競合を確認した60組の地名を、**読み全体と表記の完全一致**によってシステム固有名詞の強制保護から除外します。1ノード・複数ノードのどちらで選択されても同じ方針です。これにより Zenz が文脈に応じた一般表現を選べる余地を残しますが、Zenz の出力検証や既存のユーザー辞書保護を省略するものではなく、正しい変換を保証するものでもありません。60組以外の同音異義・活用形の衝突は網羅されていません。
+ただし、辞書上の地名であることは、入力文中でも地名が正解であることを意味しません。例えば `きょうと` は「京都」と「今日と」、`あきたし` は「秋田市」と「飽きたし」の両方に解釈できます。このような曖昧性を考慮し、Mozkey は **地名のみと判定されたシステム辞書由来の固有名詞スパンの強制保護を既定で無効化** しています。単一ノード・複数ノードの地名の検出、地名辞書、通常の Mozc 変換は維持し、Zenz が文脈に応じた表記を選べる余地を残します。人名・組織名などを含む混合スパンや地名と判定できないスパンには従来の保護方針が適用されます。ユーザー辞書保護、検証済み姓名の代理語処理、Zenz の出力検証も維持され、正しい変換を保証するものではありません。
+
+地名保護の実装は残しており、ソースビルド時に `src/session/zenz_adoption_policy.h` の `kProtectSystemGeographicNames` を `true` に変更して再ビルドすると従来の保護方針に戻せます。再有効化時には、辞書監査で一般語・活用形との競合を確認した60組の地名について、既存の **読み全体と表記の完全一致** による例外も引き続き適用されます。この例外リストはすべての衝突を網羅するものではありません。定数の既定値は `false` であり、設定画面から変更する項目ではありません。
 
 人名は姓・名の品詞と構造を検証します。選択経路が一般名詞などになっていても、ラティス上の代替辞書経路と読み・表記が整合すれば、姓名を検出できる場合があります。
 
@@ -759,6 +771,8 @@ Zenz ライブ補正では、Zenzai v3/v3.2 の特殊トークン形式に沿っ
 また、サ変接続名詞や行政地名・施設名のような直前文脈、地名に続く場所接尾語のような限定的な右文脈も一部補正対象にします。たとえば `追記したい` では `追記死体` のような同音名詞候補を避け、サ変接続名詞を確定した直後の `した`、`したの`、`したん` では `下`、`舌`、`シタン` のような内容語候補に寄りすぎる挙動を抑制します。`山梨県立美術館` では `山梨県率美術館` のような接尾的構成の崩れを抑制します。また、`滋賀方面` や `佐賀空港` のような語では、`子が方面` のような短い `内容語 + が` 分割を避けやすくします。
 
 ### 句読点・記号の単打確定
+
+句読点・記号の単打確定は初期値 OFF です。ライブ変換は初期値 ON のまま、句読点・記号を入力しても未確定文字列の編集・変換を続けられます。単打確定を利用したい場合は、設定画面で有効にしてください。初期選択の対象記号は `、。？！「」` です。
 
 句読点・記号の単打確定オプションを有効にすると、設定した記号を入力した時点で未確定文字列全体をそのまま確定できます。
 
@@ -1244,7 +1258,7 @@ Mozkey is not an official Google Japanese Input or google/mozc distribution.
 
 - **Delayed live conversion and reading overlay:** Converts compositions before Space is pressed, with adjustable debounce delay, minimum length, and ruby-like display of the reading.
 - **Layered Mozc + Zenz conversion:** Keeps normal Mozc conversion as the baseline and adds optional local Zenz correction, falling back to Mozc when a correction is not adopted.
-- **Context-aware correction with spelling safeguards:** Uses available preceding and following context while protecting user-dictionary entries, verified proper nouns from the system dictionary (including personal and place names and organization names), Latin/technical spellings, numeric literals, and punctuation choices. Some ambiguous place names are exempted from hard protection so that Zenz can still correct ordinary expressions in context.
+- **Context-aware correction with spelling safeguards:** Uses available preceding and following context while protecting user-dictionary entries, eligible system-dictionary proper nouns such as personal and organization names, Latin/technical spellings, numeric literals, and punctuation choices. Hard protection of system-dictionary proper-noun spans identified as wholly geographic is disabled by default to leave room for contextual correction of ambiguous expressions.
 - **Zenz correction acceptance criteria:** Optional strict reading preservation and default-on protection against Zenz adding, replacing, or removing emoji. These checks apply to both automatic live correction and explicit manual correction.
 - **Optional deferred presentation:** Choose whether to display Mozc live conversion immediately or briefly wait for Zenz before showing a result.
 - **Controllable learning and candidates:** Configure Zenz accept/reject recording, feedback reuse, and Mozc-history learning independently; use `Ctrl+Delete` to explicitly block a visible Zenz correction, manage feedback, hide ordinary candidates, and undo recent commits.
@@ -1447,11 +1461,14 @@ Main features added in this fork
 - Adds a read-only dictionary cost inspector to the Windows Dictionary tab, with exact-reading lookup of system/user dictionary entries, word costs, left/right context IDs, and attribute bits, without modifying dictionaries or learning data
 - Adds live conversion that automatically converts the current composition and shows a ruby-like overlay for the original reading
 - Allows enabling/disabling live conversion and configuring its debounce delay and minimum start length from the config dialog
+- Automatically disables live conversion in the Dictionary Tool and Word Register Dialog on Windows / macOS, as well as in the Dictionary Cost Inspector on Windows, regardless of the global setting, while preserving explicit conversion and leaving live conversion in other applications unaffected
+- Allows toggling live conversion and Zenz live correction independently through conversion candidates for `こまんど` (komando), without opening the config dialog
 - Supports seven-digit postal codes without a hyphen (for example, `1000001`) using existing postal dictionary entries; live conversion keeps the numeric literal first, and a key bound to `ConvertNext` (Space in the standard keymap) advances to later candidates
 - Applies live conversion after a short debounce delay to avoid noisy intermediate conversions
 - Reduces candidate-window flicker by holding passive suggestions for unresolved Roman prefixes that do not change the prediction reading; when a custom DisplayAmbiguousResult rule exposes a meaningful reading and changes the prediction query, suggestions refresh even while the Roman suffix remains pending. Entering the candidate list uses the exact displayed candidates
 - Prioritizes eligible key actions for suggestions visible during live conversion, while preserving explicit state-specific key bindings and ordinary conversion/editing operations
 - Refreshes a stale raw-ASCII rescue suggestion when more Roman keys are typed (for example, `AIde` → `AIdev`), keeping the displayed candidate consistent with its selectable value
+- Limits heuristic raw-ASCII rescue suggestions to 15 characters when automatically returning to Japanese input after typing two or more consecutive uppercase letters using Shift, preventing unwanted ASCII suggestions from persisting during longer Japanese input
 - Prefers a mixed Japanese/Latin preedit such as `もうGoogle` over `mouGoogle` under conservative dictionary and prefix-length checks, while retaining ASCII-first suggestions for names such as `iPhone`, `iPad`, and `azooKey`
 - For explicitly accepted suggestions, verifies the complete reading, native segment mapping, and actual normal-conversion candidate order before learning segment-level preferences; preserves the original committed text and suggestion history, and skips speculative learning when the mapping or displayed ranking cannot be verified
 - By default, suppresses live conversion for one-character compositions to avoid over-converting particles
@@ -1475,6 +1492,7 @@ Main features added in this fork
 - Explicitly returning from ASCII input to hiragana invalidates previous raw-ASCII rescue suggestions while keeping the composition uncommitted
 - Adds explicit Windows default IME controls to the config dialog, with restore support for the previous default IME setting
 - Allows choosing the Windows Mozkey IME profile icon from Default, Monochrome (Light/Dark), Monochrome (Black), and Monochrome (White) in the config dialog
+- On Windows, allows accessing settings, the dictionary tool, word registration, version information, and help through the taskbar input-mode context menu even when the IME is disabled (`×`); input-mode changes remain unavailable while the IME is disabled
 - Supports candidate, suggestion, and live-conversion ruby rendering in immersive TSF hosts such as Windows Search through an in-process renderer path, keeping the UI above the host presentation layer and preserving correct mouse selection; an unfocused passive suggestion does not enter normal conversion on mouse-down, and mouse-up commits the suggestion that was actually clicked
 - Allows configuring light/dark/auto (follow system theme)/custom color themes, size, corner radius, opacity, and shadow separately for the candidate window, suggestion window, and live-conversion ruby display on Windows and macOS; new configurations default all three theme selectors to Auto
 - Makes the Windows ruby display use target-monitor DPI-aware positioning and scaling, and allows configuring its horizontal padding, vertical padding, and distance from the input text
@@ -1547,9 +1565,9 @@ Main features added in this fork
 - Protects ASCII numeric literals, including signed integers and decimals, only when the corresponding reading contains that numeric token if the number is extracted from the normal Mozc preedit. Digits generated by kana-to-kanji conversion are not automatically protected. Independently evidenced user-dictionary protections remain in place. Protected numbers remain visible in the Zenz prompt (without placeholders); their spelling and non-Japanese boundaries are preserved, while adjacent Japanese text such as `1代` → `1台` may be corrected. Kana-derived numerals, such as `5` in `いつかきっと` → `5日キット`, do not block Zenz correction. Identical numerals from mixed origins are handled conservatively unless their positions can be verified.
 - Preserves user-visible punctuation style when adopting Zenz live-correction output, so brackets and symbols such as `（ ）` / `( )`, `？` / `?`, and `！` / `!` stay in the style chosen by the current composition or Mozc live-conversion result
 - Suppresses only excess trailing sentence-final or expressive punctuation introduced by contextual Zenz output beyond what is already present at the end of the current composition or normal Mozc live-conversion result, while preserving the rest of the correction
-- For Japanese-only user-dictionary surfaces, keeps the natural reading in the Zenz prompt and validates the selected surface boundaries after the response, accepting the result only when any extra kana attachment can be repaired safely
-- Protects proper nouns from the system dictionary when the POS, reading, surface, and position of the actual Mozc-selected candidate provide sufficient evidence, including personal names, place names, and organization names; it does not indiscriminately lock every dictionary entry
-- Recognizes single-node geographic compounds when the geographic proper-noun POS, typed regional-suffix POS, reading, and surface ending agree. Exempts 60 reviewed ambiguous reading/surface pairs (for example, `あきたし / 秋田市` and `さくし / 佐久市`) from hard system-name protection so Zenz can resolve ordinary expressions in context
+- For Japanese-only user-dictionary surfaces, keeps the natural reading in the Zenz prompt and protects selected dictionary-node spans or explicit registrations safely aligned with the visible segments. Avoids overprotection from unselected automatically generated inflections and validates protected occurrences, surfaces, and boundaries before adopting Zenz output
+- Protects eligible proper nouns from the system dictionary when the POS, reading, surface, and position of the actual Mozc-selected candidate provide sufficient evidence, including personal and organization names; it does not indiscriminately lock every dictionary entry
+- Recognizes single-node geographic compounds when the geographic proper-noun POS, typed regional-suffix POS, reading, and surface ending agree. Hard protection of wholly geographic spans is disabled by default to allow contextual correction by Zenz. The existing 60 reviewed ambiguous reading/surface exceptions remain in effect when geographic protection is re-enabled
 - Temporarily substitutes a natural proxy reading and surface for verified full personal names in the Zenz input, then restores the original name after the response; validates occurrence counts and restoration conditions, and falls back to the normal Mozc result if restoration is unsafe. Place and organization names are not proxied
 - Sanitizes left context before using it in Zenz prompts, and excludes sensitive-like context such as URLs, email addresses, file paths, tokens, and long digit sequences
 - Stores only full-sequence Zenz feedback with non-reversible context classes, never raw left context or segment-local feedback
@@ -1824,6 +1842,8 @@ By default, live conversion shows a small ruby-like overlay window near the pree
 
 The live conversion feature can be enabled or disabled from the config dialog. The debounce delay and the minimum number of characters required to start live conversion can also be configured there.
 
+You can also type `こまんど` (komando), open the conversion candidate list, and select and commit a command to turn live conversion or Zenz live correction on or off without opening the config dialog. The two settings are stored independently, but automatic Zenz live correction requires both to be enabled. Command candidates change the settings without inserting text.
+
 ### Hyphenless postal-code conversion
 
 When **Postal code conversion** is enabled, a seven-digit input such as `1000001` can produce the corresponding address candidate (for example, `東京都千代田区千代田`) without typing the hyphen in `100-0001`. Full-width digit input is normalized for conversion. Mozkey reuses the existing hyphenated postal-code dictionary entries at lookup time instead of duplicating the address data.
@@ -2013,17 +2033,25 @@ symbols are removed, so semantic and orthographic corrections are preserved;
 punctuation inside the candidate is not modified by this repair.
 
 Japanese-only user-dictionary surfaces keep their natural reading in the Zenz
-prompt. After the Zenz response, Mozkey validates the selected surface
-boundaries. If extra kana is attached immediately after the protected surface,
-the result is accepted only when the attachment can be repaired safely; otherwise
-the normal Mozc live-conversion result remains visible.
+prompt. Mozkey protects dictionary spans whose reading, surface, and position
+agree with the dictionary-node path selected by normal Mozc. An explicit
+registration may also be protected when it can be safely aligned with the
+reading and surface of a visible segment, even without node-path evidence.
+A dictionary lookup hit for an automatically generated inflection is not
+sufficient on its own. For example, registering the adjective `よい` does not
+by itself justify blocking contextual correction of the grammatically distinct
+`ように` in `風邪ひかないように`.
 
-If a Zenz response drops or changes a protected surface and placeholder
-restoration or safe repair cannot preserve the required number of occurrences,
-the response is rejected and the normal Mozc live conversion result remains
-visible. This does not pin every candidate that merely exists in the user
-dictionary. Protection is based on surfaces that actually appear in the current
-normal live-conversion result.
+For positioned protected spans, Mozkey checks that the original occurrence,
+surface, and boundaries are preserved in the final result after existing
+orthographic repairs. Merely retaining an identical spelling elsewhere is not
+sufficient. If safe alignment cannot be established, the correction is rejected
+and the normal Mozc live-conversion result remains visible. Existing protection
+and placeholder restoration for ASCII / mixed-script surfaces continue to apply.
+
+Registering an entry in the user dictionary does not itself pin it to the first
+candidate. This improvement changes the scope of protection during Zenz adoption,
+not the cost calculation or ranking of ordinary conversion candidates.
 
 Zenz live correction is disabled for password fields and for composition text
 that has no Japanese-script signal, such as intermediate raw romaji input.
@@ -2036,11 +2064,13 @@ is skipped.
 
 #### Protecting system-dictionary proper nouns and verified full personal names
 
-Zenz may rewrite a personal name, place name, or organization name that normal Mozc conversion selected correctly. Mozkey uses the dictionary nodes underlying the actually selected candidate to inspect part-of-speech information, reading, surface, and position, and protects only spans for which it has sufficient evidence. User-dictionary entries continue to use their existing protection path as well.
+Zenz may rewrite a personal name, place name, or organization name that normal Mozc conversion selected correctly. Mozkey uses the dictionary nodes underlying the actually selected candidate to inspect part-of-speech information, reading, surface, and position, and protects only spans with sufficient evidence that are eligible under the protection policy. User-dictionary entries continue to use their existing protection path as well.
 
 For place names, Mozkey handles both multi-node constructions such as `秋田 + 市` and single dictionary nodes such as `秋田市`. For a single node, the left POS must indicate a geographic proper noun and the right POS must identify a typed regional suffix (`区`, `市`, `府`, `村`, `町`, `県`, `郡`, or `駅`), with matching reading and surface endings. A matching surface suffix alone is not sufficient evidence.
 
-A place-name candidate is not proof that the writer intended a place. For example, `あきたし` could mean either `秋田市` (Akita City) or `飽きたし` ("I'm tired of it, and ..."). Based on a dictionary ambiguity audit, 60 reviewed place-name **full-reading/surface pairs** are exempted from hard system-proper-noun protection. The same policy applies whether a name is represented by one node or several nodes. Zenz can therefore propose an ordinary expression in context, but all independent output validation and user-dictionary protections still apply. Correct conversion is not guaranteed, and this curated set does not cover every possible geographic homophone or inflected expression.
+A place-name candidate is not proof that the writer intended a place. For example, `きょうと` could mean either `京都` (Kyoto) or `今日と` (today and ...), and `あきたし` could mean either `秋田市` (Akita City) or `飽きたし` ("I'm tired of it, and ..."). To account for this ambiguity, **hard protection of system-dictionary proper-noun spans identified as wholly geographic is disabled by default**. Detection of both single-node and multi-node geographic names, geographic dictionary entries, and ordinary Mozc conversion remain unchanged, leaving Zenz room to select a surface in context. Mixed spans containing personal or organization names, as well as spans not identified as geographic, retain the existing protection policy. User-dictionary protection, verified full-name proxy handling, and Zenz output validation remain in effect; correct conversion is not guaranteed.
+
+The geographic protection implementation is retained. To restore the previous protection policy in a source build, set `kProtectSystemGeographicNames` in `src/session/zenz_adoption_policy.h` to `true` and rebuild. When re-enabled, the existing 60 reviewed place-name **full-reading/surface pair** exceptions from the dictionary ambiguity audit still apply. This curated set does not cover every possible collision. The constant defaults to `false` and is not a setting in the preferences dialog.
 
 For personal names, Mozkey checks surname/given-name POS information and structure. Even if the selected path is classified as a general noun, an alternative lattice path may establish a verified full name when its reading and surface agree with the selected result.
 
@@ -2283,6 +2313,8 @@ are also biased away from content-word hijacks such as `下`, `舌`, or
 are biased away from short `content + が` splits such as `子が方面`.
 
 ### Direct commit for punctuations/symbols
+
+Direct commit is OFF by default. Live conversion remains ON by default, allowing you to continue editing or converting the composition after typing punctuation or symbols. To use direct commit, enable it in the config dialog. The initially selected symbols are `、。？！「」`.
 
 With the direct-commit option enabled, configured punctuations/symbols are committed immediately.
 

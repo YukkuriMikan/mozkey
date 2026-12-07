@@ -57,6 +57,7 @@
 #include "converter/candidate.h"
 #include "converter/converter_interface.h"
 #include "converter/segments.h"
+#include "engine/candidate_deletion.h"
 #include "engine/candidate_list.h"
 #include "engine/contextual_candidate_reranker.h"
 #include "engine/engine_converter_interface.h"
@@ -140,23 +141,6 @@ void PreferStandalonePostalLiteral(const composer::Composer& composer,
       }
     }
   }
-}
-
-bool IsSuppressibleCandidate(const Segment& segment, int candidate_index) {
-  // Desktop conversion requires at least one regular candidate per segment.
-  // Hiding the last regular candidate would make the next conversion invalid.
-  if (candidate_index < 0 || !segment.is_valid_index(candidate_index) ||
-      segment.candidates_size() <= 1) {
-    return false;
-  }
-  const converter::Candidate& candidate = segment.candidate(candidate_index);
-  if (candidate.key.empty() || candidate.value.empty()) {
-    return false;
-  }
-  if (candidate.attributes & converter::Attribute::COMMAND_CANDIDATE) {
-    return false;
-  }
-  return true;
 }
 
 #if defined(_WIN32) && defined(MOZC_LEFT_CONTEXT_DEBUG)
@@ -1696,23 +1680,19 @@ bool EngineConverter::DeleteOrSuppressCandidate(std::optional<int> id) {
   }
 
   const Segment& segment = segments_.conversion_segment(segment_index_);
-  if (!segment.is_valid_index(*id)) {
-    return false;
+  switch (GetCandidateDeletionAction(segment, *id,
+                                     AllowsLastCandidateSuppression())) {
+    case CandidateDeletionAction::kDeleteHistory:
+      return converter_->DeleteCandidateFromHistory(
+          segments_, segments_.history_segments_size() + segment_index_, *id);
+    case CandidateDeletionAction::kSuppress: {
+      const converter::Candidate& candidate = segment.candidate(*id);
+      return converter_->AddSuppressionEntry(candidate.key, candidate.value);
+    }
+    case CandidateDeletionAction::kNone:
+      return false;
   }
-
-  // Preserve the existing meaning first: if this exact candidate has any
-  // deletable predictor/segment history, Ctrl+Del removes that history only.
-  // Suppression is a fallback only when no history entry could be deleted.
-  if (converter_->DeleteCandidateFromHistory(
-          segments_, segments_.history_segments_size() + segment_index_, *id)) {
-    return true;
-  }
-
-  if (!IsSuppressibleCandidate(segment, *id)) {
-    return false;
-  }
-  const converter::Candidate& candidate = segment.candidate(*id);
-  return converter_->AddSuppressionEntry(candidate.key, candidate.value);
+  return false;
 }
 
 void EngineConverter::SegmentFocusInternal(size_t index) {
@@ -2008,6 +1988,18 @@ void MaybeFillConfig(converter::Candidate::Command command,
     case converter::Candidate::DISABLE_PRESENTATION_MODE:
       output->mutable_config()->set_presentation_mode(false);
       break;
+    case converter::Candidate::ENABLE_LIVE_CONVERSION:
+      output->mutable_config()->set_use_live_conversion(true);
+      break;
+    case converter::Candidate::DISABLE_LIVE_CONVERSION:
+      output->mutable_config()->set_use_live_conversion(false);
+      break;
+    case converter::Candidate::ENABLE_ZENZ_LIVE_CORRECTION:
+      output->mutable_config()->set_use_zenz_live_correction(true);
+      break;
+    case converter::Candidate::DISABLE_ZENZ_LIVE_CORRECTION:
+      output->mutable_config()->set_use_zenz_live_correction(false);
+      break;
     default:
       LOG(WARNING) << "Unknown command: " << command;
       break;
@@ -2127,6 +2119,51 @@ bool EngineConverter::GetSelectedProperNounSpans(
       selected.key_offset += key_offset;
       selected.value_offset += value_offset;
       spans->push_back(std::move(selected));
+    }
+    key_offset += candidate.key.size();
+    value_offset += candidate.value.size();
+  }
+  return !spans->empty();
+}
+
+bool EngineConverter::GetSelectedUserDictionarySpans(
+    std::vector<converter::UserDictionarySpan>* spans) const {
+  if (spans == nullptr) {
+    return false;
+  }
+  spans->clear();
+  if (!CheckState(CONVERSION) || segments_.conversion_segments_size() == 0) {
+    return false;
+  }
+
+  size_t key_offset = 0;
+  size_t value_offset = 0;
+  for (size_t i = 0; i < segments_.conversion_segments_size();
+       i += GetSegmentSpan(i)) {
+    const converter::Candidate& candidate = GetSelectedCandidate(i);
+    if (candidate.key.empty() || candidate.value.empty()) {
+      spans->clear();
+      return false;
+    }
+    if (candidate.attributes & converter::Attribute::USER_DICTIONARY) {
+      for (const converter::UserDictionarySpan& span :
+           candidate.user_dictionary_spans) {
+        // Rewriters can invalidate offsets. Verify both strings at the
+        // original offsets; never relocate a stale span by substring search.
+        if (span.key.empty() || span.value.empty() ||
+            span.key_offset > candidate.key.size() ||
+            span.value_offset > candidate.value.size() ||
+            candidate.key.compare(span.key_offset, span.key.size(),
+                                  span.key) != 0 ||
+            candidate.value.compare(span.value_offset, span.value.size(),
+                                    span.value) != 0) {
+          continue;
+        }
+        converter::UserDictionarySpan selected = span;
+        selected.key_offset += key_offset;
+        selected.value_offset += value_offset;
+        spans->push_back(std::move(selected));
+      }
     }
     key_offset += candidate.key.size();
     value_offset += candidate.value.size();
@@ -2382,6 +2419,10 @@ bool EngineConverter::MaybePerformCommandCandidate(const size_t index,
         case converter::Candidate::DISABLE_INCOGNITO_MODE:
         case converter::Candidate::ENABLE_PRESENTATION_MODE:
         case converter::Candidate::DISABLE_PRESENTATION_MODE:
+        case converter::Candidate::ENABLE_LIVE_CONVERSION:
+        case converter::Candidate::DISABLE_LIVE_CONVERSION:
+        case converter::Candidate::ENABLE_ZENZ_LIVE_CORRECTION:
+        case converter::Candidate::DISABLE_ZENZ_LIVE_CORRECTION:
           updated_command_ = candidate.command;
           break;
         default:
@@ -2593,7 +2634,8 @@ void EngineConverter::FillCandidateWindow(
 
   const Segment& segment = segments_.conversion_segment(segment_index_);
   output::FillCandidateWindow(segment, candidate_list_, position,
-                              candidate_window);
+                              candidate_window,
+                              AllowsLastCandidateSuppression());
   // The renderer owns only presentation. The server annotates which visible
   // candidate matches the persisted pin for the exact single-segment reading.
   if (CheckState(CONVERSION) && request_type_ == ConversionRequest::CONVERSION &&
@@ -2696,7 +2738,8 @@ void EngineConverter::FillAllCandidateWords(
     return;
   }
   const Segment& segment = segments_.conversion_segment(segment_index_);
-  output::FillAllCandidateWords(segment, candidate_list_, category, candidates);
+  output::FillAllCandidateWords(segment, candidate_list_, category, candidates,
+                                AllowsLastCandidateSuppression());
 }
 
 void EngineConverter::FillIncognitoCandidateWords(

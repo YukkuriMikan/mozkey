@@ -875,41 +875,16 @@ ConfigDialog::ConfigDialog()
   EnableApplyButton();
 }
 
-bool ConfigDialog::SaveConfig(const config::Config &config) {
-  if (!saved_config_bytes_) {
-    QMessageBox::warning(this, windowTitle(), QStringLiteral(
-        "保存済みの設定を確認できません。設定画面を開き直してください。"));
-    return false;
+commands::Output::ConfigUpdateResult ConfigDialog::SetConfig(
+    const config::Config& config, config::Config* committed) {
+  if (!server_config_snapshot_) {
+    return commands::Output::CONFIG_UPDATE_UNKNOWN;
   }
-
-  config::Config latest;
-  if (!GetConfig(&latest)) {
-    QMessageBox::warning(this, windowTitle(), QStringLiteral(
-        "現在の設定を再取得できませんでした。保存は行われていません。"));
-    return false;
+  if (!client_->CheckVersionOrRestartServer()) {
+    return commands::Output::CONFIG_UPDATE_FAILED;
   }
-  if (latest.SerializeAsString() != *saved_config_bytes_) {
-    QMessageBox::warning(this, windowTitle(), QStringLiteral(
-        "設定画面を開いた後に、保存済みの設定が変更されました。"
-        "\n変更内容の上書きを防ぐため、設定画面を開き直してください。"));
-    return false;
-  }
-  if (!client_->SetConfig(config)) {
-    QMessageBox::critical(this, windowTitle(), tr("Failed to update config"));
-    return false;
-  }
-  // The server normalizes the settings and stamps them when it saves.
-  // Display the same snapshot that will be checked on the next Apply.
-  if (!GetConfig(&latest)) {
-    saved_config_bytes_.reset();
-    QMessageBox::warning(this, windowTitle(), QStringLiteral(
-        "設定は保存されました。保存結果を読み込めなかったため、"
-        "次の変更の前に設定画面を開き直してください。"));
-  } else {
-    saved_config_bytes_ = latest.SerializeAsString();
-    LoadConfig(latest);
-  }
-  return true;
+  return client_->CompareAndSetConfig(*server_config_snapshot_, config,
+                                      committed);
 }
 
 bool ConfigDialog::GetConfig(config::Config *config) {
@@ -929,15 +904,13 @@ bool ConfigDialog::GetConfig(config::Config *config) {
 void ConfigDialog::Reload() {
   config::Config config;
   if (!GetConfig(&config)) {
+    server_config_snapshot_.reset();
     QMessageBox::critical(this, windowTitle(),
                           tr("Failed to get current config values."));
   } else {
-    saved_config_bytes_ = config.SerializeAsString();
+    server_config_snapshot_ = config;
   }
-  LoadConfig(config);
-}
 
-void ConfigDialog::LoadConfig(const config::Config &config) {
   const bool was_suppressed = suppress_apply_button_update_;
   suppress_apply_button_update_ = true;
   ConvertFromProto(config);
@@ -1002,6 +975,55 @@ bool RefreshTsfProfileIcon();
 }  // namespace
 #endif  // _WIN32
 
+bool ConfigDialog::SaveConfig(config::Config& config) {
+  // The immutable server snapshot is independent of staged editor state.
+  // Compare and save in a single server operation, not two IPC requests.
+  config::Config committed;
+  const auto result = SetConfig(config, &committed);
+  if (result == commands::Output::CONFIG_UPDATE_CONFLICT) {
+    QMessageBox::warning(
+        this, windowTitle(),
+        QStringLiteral("編集中に Mozkey の設定が更新されました。"
+                       "\n変更内容の上書きを防ぐため、設定画面を開き直してください。"));
+    return false;
+  }
+  if (result == commands::Output::CONFIG_UPDATE_UNKNOWN) {
+    server_config_snapshot_.reset();
+    QMessageBox::warning(
+        this, windowTitle(),
+        QStringLiteral("現在の設定または保存結果を確認できませんでした。"
+                       "\n設定画面を開き直し、現在の設定を確認してください。"));
+    return false;
+  }
+  if (result != commands::Output::CONFIG_UPDATE_SUCCESS) {
+    QMessageBox::critical(this, windowTitle(), tr("Failed to update config"));
+    return false;
+  }
+
+  // Always adopt the exact server snapshot. Rebuild controls only if the
+  // server actually corrected values, not for metadata or zero verbose level.
+  const bool refresh_display =
+      config::ConfigHandler::RequiresDisplayRefresh(config, committed);
+  server_config_snapshot_ = committed;
+  base_config_ = committed;
+  config = std::move(committed);
+  if (refresh_display) {
+    const bool was_suppressed = suppress_apply_button_update_;
+    suppress_apply_button_update_ = true;
+#ifdef __APPLE__
+    // ConvertFromProto also reads the login item, which is not part of Config.
+    const bool requested_startup = startupCheckBox->isChecked();
+#endif  // __APPLE__
+    ConvertFromProto(config);
+    UpdateDependentControls();
+#ifdef __APPLE__
+    startupCheckBox->setChecked(requested_startup);
+#endif  // __APPLE__
+    suppress_apply_button_update_ = was_suppressed;
+  }
+  return true;
+}
+
 bool ConfigDialog::Update() {
   if (zenzDeferredPresentationTimeoutSpinBox->value() < 50) {
     QMessageBox::warning(
@@ -1027,6 +1049,10 @@ bool ConfigDialog::Update() {
                          tr("The current custom keymap table is empty. "
                             "When custom keymap is selected, "
                             "you must customize it."));
+    return false;
+  }
+
+  if (!SaveConfig(config)) {
     return false;
   }
 
@@ -1083,13 +1109,6 @@ bool ConfigDialog::Update() {
       initial_zenz_live_correction_underline_color_ !=
           config.zenz_live_correction_underline_color();
 
-#ifdef __APPLE__
-  const bool enable_startup = startupCheckBox->isChecked();
-#endif  // __APPLE__
-  if (!SaveConfig(config)) {
-    return false;
-  }
-
 #if defined(_WIN32)
   if (preedit_setting_changed) {
     QMessageBox::information(this, windowTitle(),
@@ -1098,9 +1117,6 @@ bool ConfigDialog::Update() {
     initial_preedit_method_ = static_cast<int>(config.preedit_method());
     initial_use_keyboard_to_change_preedit_method_ =
         config.use_keyboard_to_change_preedit_method();
-  }
-  if (QWidget* preview = findChild<QWidget*>("modeIndicatorLivePreview")) {
-    preview->repaint();
   }
 #endif  // _WIN32
 
@@ -1177,18 +1193,24 @@ bool ConfigDialog::Update() {
 #endif  // _WIN32
 
 #ifdef _WIN32
+  // SetIMEHotKeyDisabled already checks the current registry value.
   if (!WinUtil::SetIMEHotKeyDisabled(IMEHotKeyDisabledCheckBox->isChecked())) {
-    // Do not show any dialog here, since this operation will not fail
-    // in almost all cases.
-    // TODO(taku): better to show dialog?
     LOG(ERROR) << "Failed to update IME HotKey status";
+    // Config is already committed. Keep the OS operation retryable without
+    // treating the committed config as pending edits.
+    ConvertToProto(&last_applied_config_);
+    initial_ime_hot_key_disabled_ = WinUtil::GetIMEHotKeyDisabled();
+    EnableApplyButton();
+    QMessageBox::warning(
+        this, windowTitle(),
+        QStringLiteral("設定は保存されましたが、Windows の IME ホットキー設定を"
+                       "反映できませんでした。\nもう一度適用してください。"));
     return false;
   }
 #endif  // _WIN32
 
 #ifdef __APPLE__
-  startupCheckBox->setChecked(enable_startup);
-  if (enable_startup) {
+  if (startupCheckBox->isChecked()) {
     if (!MacUtil::CheckPrelauncherLoginItemStatus()) {
       MacUtil::AddPrelauncherLoginItem();
     }
@@ -6218,6 +6240,11 @@ void ConfigDialog::InitializeRendererAppearanceControls() {
 
 
 void ConfigDialog::ConvertFromProto(const config::Config &config) {
+  // Loading settings is not a user toggle. Resolve conflicting legacy values
+  // explicitly, then refresh dependent controls after all values are loaded.
+  const QSignalBlocker block_live_conversion(liveConversionCheckBox);
+  const QSignalBlocker block_auto_conversion(useAutoConversion);
+  const QSignalBlocker block_direct_commit(useDirectCommit);
   base_config_ = config;
   // tab1
   SetComboboxForPreeditMethod(config, inputModeComboBox);
@@ -6273,7 +6300,8 @@ void ConfigDialog::ConvertFromProto(const config::Config &config) {
     english_input_exceptions_.push_back(entry);
   }
 
-  SET_CHECKBOX(liveConversionCheckBox, use_live_conversion);
+  liveConversionCheckBox->setChecked(config.use_live_conversion() &&
+                                     !config.use_auto_conversion());
   SET_CHECKBOX(showCandidateWindowOnInitialConversionCheckBox,
                show_candidate_window_on_initial_conversion);
 
@@ -6405,7 +6433,8 @@ void ConfigDialog::ConvertFromProto(const config::Config &config) {
       config.auto_conversion_key() &
       config::Config::AUTO_CONVERSION_EXCLAMATION_MARK);
 
-  SET_CHECKBOX(useDirectCommit, use_direct_commit);
+  useDirectCommit->setChecked(config.use_direct_commit() &&
+                              !config.use_auto_conversion());
   directCommitKutenCheckBox->setChecked(
       config.direct_commit_key() &
       config::Config::DIRECT_COMMIT_KUTEN);
@@ -7011,8 +7040,10 @@ void ConfigDialog::ConvertToProto(config::Config *config) const {
   }
   config->set_direct_commit_key(direct_commit_key);
 
-  // Mutual exclusion normalization.
+  // Mutual exclusion normalization. Keep the Zenz live correction preference
+  // intact: it is only effective when live conversion itself is enabled.
   if (config->use_auto_conversion()) {
+    config->set_use_live_conversion(false);
     config->set_use_direct_commit(false);
     config->set_direct_commit_key(0);
   } else if (config->use_direct_commit()) {
@@ -9124,6 +9155,10 @@ void ConfigDialog::SelectInputModeSetting(int index) {
 void ConfigDialog::SelectLiveConversionSetting(int state) {
   const bool enabled = static_cast<bool>(state);
 
+  if (enabled && useAutoConversion->isChecked()) {
+    useAutoConversion->setChecked(false);
+  }
+
   liveConversionDelayLabel->setEnabled(enabled);
   liveConversionDelaySpinBox->setEnabled(enabled);
   liveConversionMinKeyLengthLabel->setEnabled(enabled);
@@ -9211,6 +9246,9 @@ void ConfigDialog::SelectAutoConversionSetting(int state) {
   questionMarkCheckBox->setEnabled(enabled);
   exclamationMarkCheckBox->setEnabled(enabled);
 
+  if (enabled && liveConversionCheckBox->isChecked()) {
+    liveConversionCheckBox->setChecked(false);
+  }
   if (enabled && useDirectCommit->isChecked()) {
     useDirectCommit->setChecked(false);
   }

@@ -430,6 +430,29 @@ mozc_cc_library(
     ],
 )
 
+mozc_cc_test(
+    name = "engine_benchmark_test",
+    srcs = ["engine_benchmark_test.cc"],
+    data = ["//data_manager/oss:mozc.data"],
+    tags = [
+        "manual",
+        "noandroid",
+    ],
+    deps = [
+        ":engine",
+        "//base:system_util",
+        "//base/file:temp_dir",
+        "//data_manager",
+        "//data_manager/oss:oss_data_manager",
+        "//data_manager/testing:mock_data_manager",
+        "//testing:benchmark",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+        "@com_google_absl//absl/log:check",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
 mozc_cc_library(
     name = "minimal_converter",
     srcs = ["minimal_converter.cc"],
@@ -510,11 +533,21 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "candidate_deletion",
+    hdrs = ["candidate_deletion.h"],
+    deps = [
+        "//converter:attribute",
+        "//converter:segments",
+    ],
+)
+
+mozc_cc_library(
     name = "engine_converter",
     srcs = ["engine_converter.cc"],
     hdrs = ["engine_converter.h"],
     visibility = ["//session:__pkg__"],
     deps = [
+        ":candidate_deletion",
         ":candidate_list",
         ":contextual_candidate_reranker",
         ":engine_converter_interface",
@@ -631,6 +664,7 @@ mozc_cc_library(
     srcs = ["engine_output.cc"],
     hdrs = ["engine_output.h"],
     deps = [
+        ":candidate_deletion",
         ":candidate_list",
         "//base:port",
         "//base:text_normalizer",

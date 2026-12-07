@@ -89,7 +89,7 @@ release source commit. Generated outputs are not tracked in Git by default.
 ## Nico Nico Encyclopedia / pixiv Encyclopedia intersection
 
 - Imported source: https://github.com/Niccori250k/dic-nico-intersection-pixiv
-- Locked revision: `4d0d8d219d0b9abf34745016e398e762182fce61`
+- Locked revision: `4f0e88462bf4e864cd94ced5cab3242d21c503c0`
 - Original project: https://github.com/ncaq/dic-nico-intersection-pixiv
 - Source data: words common to Nico Nico Encyclopedia and pixiv Encyclopedia,
   with readings from Nico Nico Encyclopedia according to the upstream README.
@@ -121,7 +121,7 @@ and [its contributors](https://en.wiktionary.org/w/index.php?title=ライト&act
 Mozkey selects direct English borrowings and documented alternative spellings,
 groups homophones and adds reviewed equivalents for some abbreviations and
 words whose Japanese meanings differ from their origins. The source of the
-adaptation is [available in the Mozkey repository](https://github.com/YukkuriMikan/YmKey/blob/main/src/data/dictionary_manual/katakana_english.tsv).
+adaptation is [available in the Mozkey repository](https://github.com/YukkuriMikan/mozkey/blob/main/src/data/dictionary_manual/katakana_english.tsv).
 
 - Dataset and extractor credits: <https://kaikki.org/dictionary/Japanese/>
 - Input: <https://kaikki.org/dictionary/Japanese/kaikki.org-dictionary-Japanese.jsonl.gz>

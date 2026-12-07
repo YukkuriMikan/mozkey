@@ -245,6 +245,8 @@ class EngineConverter : public EngineConverterInterface {
                               absl::string_view value) override;
   bool GetSelectedProperNounSpans(
       std::vector<converter::ProperNounSpan>* spans) const override;
+  bool GetSelectedUserDictionarySpans(
+      std::vector<converter::UserDictionarySpan>* spans) const override;
 
   // Commits the specified number of characters at the head of the preedit
   // string represented by Composer.
@@ -432,6 +434,12 @@ class EngineConverter : public EngineConverterInterface {
   // Fills protocol buffers with all flatten candidate words.
   void FillAllCandidateWords(commands::CandidateList* candidates) const;
   void FillIncognitoCandidateWords(commands::CandidateList* candidates) const;
+
+  // Use the active engine state, not the request or session state: a focused
+  // suggestion is PREDICTION even when the session itself is CONVERSION.
+  bool AllowsLastCandidateSuppression() const {
+    return CheckState(SUGGESTION | PREDICTION);
+  }
 
   bool IsEmptySegment(const Segment& segment) const;
 

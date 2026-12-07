@@ -66,15 +66,18 @@
 #include "converter/converter_mock.h"
 #include "converter/segments.h"
 #include "data_manager/testing/mock_data_manager.h"
+#include "dictionary/dictionary_interface.h"
 #include "dictionary/pos_matcher.h"
 #include "engine/engine.h"
 #include "engine/engine_converter.h"
 #include "engine/engine_factory.h"
 #include "engine/engine_mock.h"
 #include "engine/mock_data_engine_factory.h"
+#include "engine/modules.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
+#include "protocol/user_dictionary_storage.pb.h"
 #include "request/conversion_request.h"
 #include "request/request_test_util.h"
 #include "rewriter/transliteration_rewriter.h"
@@ -199,17 +202,29 @@ bool EnsureDirectoryForZenzFeedbackSessionTest(const std::wstring& path) {
   return ::GetLastError() == ERROR_ALREADY_EXISTS;
 }
 
+std::string WideToUtf8ForZenzFeedbackSessionTest(const std::wstring& wide) {
+  if (wide.empty()) {
+    return "";
+  }
+  const int len = ::WideCharToMultiByte(CP_UTF8, 0, wide.data(),
+                                        static_cast<int>(wide.size()), nullptr,
+                                        0, nullptr, nullptr);
+  if (len <= 0) {
+    return "";
+  }
+  std::string utf8(len, '\0');
+  ::WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                        utf8.data(), len, nullptr, nullptr);
+  return utf8;
+}
+
+// The Windows feedback store lives in the Mozc user profile directory
+// (SystemUtil::GetUserProfileDirectory()), so this fixture redirects the user
+// profile instead of %USERPROFILE%.
 class ScopedUserProfileForZenzFeedbackSessionTest {
  public:
-  ScopedUserProfileForZenzFeedbackSessionTest() {
-    wchar_t old_profile[32767] = {};
-    const DWORD old_len =
-        ::GetEnvironmentVariableW(L"USERPROFILE", old_profile, 32767);
-    if (old_len > 0 && old_len < 32767) {
-      has_old_profile_ = true;
-      old_profile_.assign(old_profile, old_len);
-    }
-
+  ScopedUserProfileForZenzFeedbackSessionTest()
+      : previous_profile_(SystemUtil::GetUserProfileDirectory()) {
     wchar_t temp_path[MAX_PATH] = {};
     const DWORD temp_len = ::GetTempPathW(MAX_PATH, temp_path);
     if (temp_len == 0 || temp_len >= MAX_PATH) {
@@ -222,59 +237,36 @@ class ScopedUserProfileForZenzFeedbackSessionTest {
         std::to_wstring(::GetCurrentProcessId()) + L"_" +
         std::to_wstring(::GetTickCount64());
 
-    const std::wstring app_data_dir =
-        JoinPathForZenzFeedbackSessionTest(profile_dir_, L"AppData");
-    const std::wstring local_low_dir =
-        JoinPathForZenzFeedbackSessionTest(app_data_dir, L"LocalLow");
-
-    if (!EnsureDirectoryForZenzFeedbackSessionTest(profile_dir_) ||
-        !EnsureDirectoryForZenzFeedbackSessionTest(app_data_dir) ||
-        !EnsureDirectoryForZenzFeedbackSessionTest(local_low_dir)) {
+    if (!EnsureDirectoryForZenzFeedbackSessionTest(profile_dir_)) {
       return;
     }
 
-    ok_ = ::SetEnvironmentVariableW(L"USERPROFILE", profile_dir_.c_str());
+    const std::string profile_dir_utf8 =
+        WideToUtf8ForZenzFeedbackSessionTest(profile_dir_);
+    if (profile_dir_utf8.empty()) {
+      return;
+    }
+    SystemUtil::SetUserProfileDirectory(profile_dir_utf8);
+    ok_ = true;
   }
 
   ~ScopedUserProfileForZenzFeedbackSessionTest() {
-    if (has_old_profile_) {
-      ::SetEnvironmentVariableW(L"USERPROFILE", old_profile_.c_str());
-    } else {
-      ::SetEnvironmentVariableW(L"USERPROFILE", nullptr);
-    }
+    SystemUtil::SetUserProfileDirectory(previous_profile_);
 
-    const std::wstring app_data_dir =
-        JoinPathForZenzFeedbackSessionTest(profile_dir_, L"AppData");
-    const std::wstring local_low_dir =
-        JoinPathForZenzFeedbackSessionTest(app_data_dir, L"LocalLow");
-    const std::wstring mozc_dir =
-        JoinPathForZenzFeedbackSessionTest(local_low_dir, L"Mozc");
-    const std::wstring feedback_path =
-        JoinPathForZenzFeedbackSessionTest(mozc_dir, L"zenz_feedback.tsv");
-
-    ::DeleteFileW(feedback_path.c_str());
-    ::RemoveDirectoryW(mozc_dir.c_str());
-    ::RemoveDirectoryW(local_low_dir.c_str());
-    ::RemoveDirectoryW(app_data_dir.c_str());
+    ::DeleteFileW(feedback_path().c_str());
     ::RemoveDirectoryW(profile_dir_.c_str());
   }
 
   bool ok() const { return ok_; }
 
   std::wstring feedback_path() const {
-    return JoinPathForZenzFeedbackSessionTest(
-        JoinPathForZenzFeedbackSessionTest(
-            JoinPathForZenzFeedbackSessionTest(
-                JoinPathForZenzFeedbackSessionTest(profile_dir_, L"AppData"),
-                L"LocalLow"),
-            L"Mozc"),
-        L"zenz_feedback.tsv");
+    return JoinPathForZenzFeedbackSessionTest(profile_dir_,
+                                              L"zenz_feedback.tsv");
   }
 
  private:
   bool ok_ = false;
-  bool has_old_profile_ = false;
-  std::wstring old_profile_;
+  const std::string previous_profile_;
   std::wstring profile_dir_;
 };
 
@@ -5876,6 +5868,62 @@ TEST_F(SessionTest, PostalLiveSentenceKeepsZipCandidatesWithoutReconversion) {
   command.Clear();
   ASSERT_TRUE(SendSpecialKey(commands::KeyEvent::SPACE, &session, &command));
   EXPECT_PREEDIT("今日は東京都千代田区千代田です", command);
+}
+
+TEST_F(SessionTest, SuppressLiveConversionPreservesExplicitConversion) {
+  MockEngine engine;
+  std::shared_ptr<MockConverter> converter = CreateEngineConverterMock(&engine);
+  Session session(engine);
+  InitSessionToPrecomposition(&session);
+  commands::Capability capability;
+  capability.set_suppress_live_conversion(true);
+  session.set_client_capability(capability);
+
+  config::Config config;
+  config::ConfigHandler::GetDefaultConfig(&config);
+  config.set_use_auto_conversion(false);
+  config.set_use_live_conversion(true);
+  config.set_use_zenz_live_correction(false);
+  config.set_live_conversion_min_key_length(1);
+  config.set_live_conversion_delay_msec(0);
+  session.SetConfig(config);
+
+  EXPECT_CALL(*converter, StartConversion(_, _)).Times(0);
+  commands::Command command;
+  InsertCharacterString("あ", "a", &session, &command);
+  EXPECT_EQ(session.context().state(), ImeContext::COMPOSITION);
+  EXPECT_FALSE(command.output().live_conversion());
+  EXPECT_FALSE(command.output().live_conversion_pending());
+  EXPECT_FALSE(command.output().pre_live_conversion_reading());
+  EXPECT_TRUE(EnsurePreedit("あ", command));
+  ASSERT_TRUE(SendSpecialKey(commands::KeyEvent::ENTER, &session, &command));
+  EXPECT_RESULT("あ", command);
+  EXPECT_EQ(session.context().state(), ImeContext::PRECOMPOSITION);
+
+  // A configured debounce delay must not reserve a live conversion either.
+  config.set_live_conversion_delay_msec(228);
+  session.SetConfig(config);
+  InsertCharacterString("あ", "a", &session, &command);
+  EXPECT_FALSE(command.output().live_conversion());
+  EXPECT_FALSE(command.output().live_conversion_pending());
+  EXPECT_FALSE(command.output().pre_live_conversion_reading());
+  EXPECT_TRUE(EnsurePreedit("あ", command));
+  ASSERT_TRUE(Mock::VerifyAndClearExpectations(converter.get()));
+
+  Segments segments;
+  Segment* segment = segments.add_segment();
+  segment->set_key("あ");
+  converter::Candidate* candidate = segment->add_candidate();
+  candidate->key = "あ";
+  candidate->content_key = "あ";
+  candidate->value = "亜";
+  EXPECT_CALL(*converter, StartConversion(_, _))
+      .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
+  command.Clear();
+  ASSERT_TRUE(SendSpecialKey(commands::KeyEvent::SPACE, &session, &command));
+  EXPECT_EQ(session.context().state(), ImeContext::CONVERSION);
+  EXPECT_FALSE(command.output().live_conversion());
+  EXPECT_TRUE(EnsurePreedit("亜", command));
 }
 
 TEST_F(SessionTest, LiveConversionUsesDefaultMinKeyLength) {
@@ -26711,7 +26759,12 @@ TEST_F(SessionTest, DeleteHistory) {
   Segments segments;
   Segment* segment = segments.add_segment();
   segment->set_key("delete");
-  segment->add_candidate()->value = "DeleteHistory";
+  converter::Candidate* candidate = segment->add_candidate();
+  candidate->key = "delete";
+  candidate->content_key = candidate->key;
+  candidate->value = "DeleteHistory";
+  candidate->content_value = candidate->value;
+  candidate->attributes |= converter::Attribute::USER_HISTORY_PREDICTION;
   EXPECT_CALL(*converter, StartPredictionWithPreviousSuggestion(_, _, _))
       .WillRepeatedly(DoAll(SetArgPointee<2>(segments), Return(true)));
 
@@ -26725,17 +26778,71 @@ TEST_F(SessionTest, DeleteHistory) {
   // Start prediction. Preedit = "DeleteHistory".
   command.Clear();
   EXPECT_TRUE(session.PredictAndConvert(&command));
-  EXPECT_TRUE(command.output().has_candidate_window());
+  ASSERT_TRUE(command.output().has_candidate_window());
+  ASSERT_EQ(command.output().candidate_window().candidate_size(), 1);
+  const auto& annotation =
+      command.output().candidate_window().candidate(0).annotation();
+  EXPECT_TRUE(annotation.deletable());
+  EXPECT_FALSE(annotation.suppressible());
   EXPECT_EQ(session.context().state(), ImeContext::CONVERSION);
   EXPECT_PREEDIT("DeleteHistory", command);
 
-  // Do DeleteHistory command. After that, the session should be back in
-  // composition state and preedit gets back to "でｌ" again.
+  // Ctrl+Delete must perform the advertised history deletion, not suppression.
   EXPECT_CALL(*converter, DeleteCandidateFromHistory(_, 0, 0))
       .WillOnce(Return(true));
+  EXPECT_CALL(*converter, AddSuppressionEntry(_, _)).Times(0);
   EXPECT_TRUE(SendKey("Ctrl Delete", &session, &command));
   EXPECT_EQ(session.context().state(), ImeContext::COMPOSITION);
   EXPECT_PREEDIT("でｌ", command);
+}
+
+TEST_F(SessionTest, SuppressLastPredictionCandidate) {
+  MockEngine engine;
+  std::shared_ptr<MockConverter> converter = CreateEngineConverterMock(&engine);
+
+  Session session(engine);
+  InitSessionToPrecomposition(&session);
+
+  Segments segments;
+  Segment* segment = segments.add_segment();
+  segment->set_key("delete");
+  converter::Candidate* candidate = segment->add_candidate();
+  candidate->key = "delete";
+  candidate->content_key = candidate->key;
+  candidate->value = "HideCandidate";
+  candidate->content_value = candidate->value;
+  EXPECT_CALL(*converter, StartPredictionWithPreviousSuggestion(_, _, _))
+      .WillOnce(DoAll(SetArgPointee<2>(segments), Return(true)));
+
+  commands::Command command;
+  EXPECT_TRUE(SendKey("d", &session, &command));
+  EXPECT_TRUE(SendKey("e", &session, &command));
+  EXPECT_TRUE(SendKey("l", &session, &command));
+  EXPECT_PREEDIT("でｌ", command);
+
+  command.Clear();
+  ASSERT_TRUE(session.PredictAndConvert(&command));
+  ASSERT_TRUE(command.output().has_candidate_window());
+  ASSERT_EQ(command.output().candidate_window().candidate_size(), 1);
+  const auto& window = command.output().candidate_window();
+  EXPECT_EQ(window.category(), commands::PREDICTION);
+  EXPECT_FALSE(window.candidate(0).annotation().deletable());
+  EXPECT_TRUE(window.candidate(0).annotation().suppressible());
+  EXPECT_EQ(session.context().state(), ImeContext::CONVERSION);
+  EXPECT_PREEDIT("HideCandidate", command);
+
+  // The last prediction candidate may be suppressed. Mock the refreshed
+  // suggestion returning no candidates, and verify the session keeps preedit.
+  EXPECT_CALL(*converter, DeleteCandidateFromHistory(_, _, _)).Times(0);
+  EXPECT_CALL(*converter, AddSuppressionEntry("delete", "HideCandidate"))
+      .WillOnce(Return(true));
+  EXPECT_CALL(*converter, StartPrediction(_, _)).WillOnce(Return(false));
+  ASSERT_TRUE(SendKey("Ctrl Delete", &session, &command));
+  EXPECT_TRUE(command.output().consumed());
+  EXPECT_EQ(session.context().state(), ImeContext::COMPOSITION);
+  EXPECT_PREEDIT("でｌ", command);
+  EXPECT_FALSE(command.output().has_candidate_window());
+  EXPECT_FALSE(command.output().has_result());
 }
 
 TEST_F(SessionTest, SendKeyWithKeyStringDirect) {
@@ -27600,6 +27707,485 @@ TEST_F(SessionTest, MultiSegmentSubmitCandidate) {
   session.Commit(&command);
   ASSERT_TRUE(command.output().has_result());
   EXPECT_EQ(command.output().result().value(), "脱ぐ");
+}
+
+// Exercise the production dictionary, real converter, and real Session span
+// collector. No model, installed profile, or mocked conversion is involved.
+TEST_F(SessionTest, ZenzUserDictionaryRealEngineYoiRegistration) {
+  auto engine = EngineFactory::Create().value();
+  ASSERT_TRUE(engine);
+  auto& dictionary = engine->GetModulesForTesting().GetUserDictionary();
+  dictionary.WaitForReloader();
+  user_dictionary::UserDictionaryStorage storage;
+  auto* registered = storage.add_dictionaries();
+  registered->set_id(1);
+  registered->set_name("Zenz integration");
+  const std::string reading = "かぜひかないように";
+  const std::string corrected = "風邪ひかないように";
+  int phase = 0;
+  for (bool with_yoi : {false, true, false}) {
+    SCOPED_TRACE(phase++);
+    registered->clear_entries();
+    if (with_yoi) {
+      auto* entry = registered->add_entries();
+      entry->set_key("よい");
+      entry->set_value("よい");
+      entry->set_pos(user_dictionary::UserDictionary::ADJECTIVE);
+    }
+    ASSERT_TRUE(dictionary.Load(storage));
+    std::vector<UserDictionaryLookupResult> lookup;
+    engine->GetConverter()->LookupUserDictionaryPrefixEntries("ように", &lookup);
+    bool inflection_found = false;
+    for (const auto& entry : lookup) {
+      if (entry.key == "よう" && entry.value == "よう") {
+        inflection_found = true;
+        EXPECT_FALSE(entry.is_explicit_registration);
+      }
+    }
+    EXPECT_EQ(inflection_found, with_yoi);
+
+    Session session(*engine);
+    SessionTestPeer peer(session);
+    InitSessionToPrecomposition(&session);
+    config::Config config;
+    config::ConfigHandler::GetDefaultConfig(&config);
+    config.set_use_live_conversion(false);
+    config.set_use_auto_conversion(false);
+    config.set_use_direct_commit(false);
+    config.set_live_conversion_min_key_length(1);
+    config.set_use_zenz_live_correction(true);
+    config.set_use_zenz_feedback_reuse(false);
+    config.set_defer_live_conversion_display_until_zenz_result(false);
+    config.set_zenz_live_correction_min_key_length(100);
+    session.SetConfig(config);
+    commands::Command command;
+    InsertCharacterString(reading, std::string(reading.size(), 'a'), &session,
+                          &command);
+    ASSERT_EQ(session.context().composer().GetQueryForConversion(), reading);
+    ASSERT_EQ(session.context().state(), ImeContext::COMPOSITION);
+    command.Clear();
+    config.set_use_live_conversion(true);
+    session.SetConfig(config);
+    ASSERT_TRUE(peer.MaybeStartLiveConversion(&command));
+    ASSERT_EQ(peer.live_conversion_key_(), reading);
+    const auto& baseline = peer.live_conversion_value_();
+    ASSERT_FALSE(baseline.empty());
+    std::vector<converter::UserDictionarySpan> selected;
+    session.context().converter().GetSelectedUserDictionarySpans(&selected);
+    const auto& spans = peer.live_conversion_protected_spans_();
+    size_t yoi_spans = 0;
+    for (const auto& span : spans) {
+      if (span.value != "よう" ||
+          span.tier != ProtectedConversionSpan::Tier::kUserPreferred) {
+        continue;
+      }
+      ++yoi_spans;
+      EXPECT_TRUE(with_yoi);
+      bool selected_match = false;
+      for (const auto& node : selected) {
+        if (node.key == span.key && node.value == span.value &&
+            node.key_offset == span.source_key_offset &&
+            node.value_offset == span.source_value_offset) {
+          selected_match = true;
+        }
+      }
+      EXPECT_TRUE(selected_match) << "Unselected inflection protected";
+    }
+    ZenzAdoptionInput input;
+    input.key = reading;
+    input.mozc_value = baseline;
+    input.zenz_value = corrected;
+    for (const auto& segment : peer.live_conversion_preedit_output_().segment()) {
+      input.baseline_segments.push_back({segment.key(), segment.value()});
+    }
+    const auto control = ZenzAdoptionPolicy().Decide(input);
+    input.protected_spans = spans;
+    const auto result = ZenzAdoptionPolicy().Decide(input);
+    // The production dictionary may already produce the correct spelling.
+    // Record that separately from an actual correction of the reported typo.
+    const bool exact_repro = baseline == "風惹かないように";
+    const bool already_correct = baseline == corrected;
+    if (exact_repro) {
+      EXPECT_EQ(result.action, ZenzAdoptionResult::Action::kAcceptAsIs);
+      EXPECT_EQ(result.value, corrected);
+    } else if (control.action != ZenzAdoptionResult::Action::kReject) {
+      EXPECT_NE(result.action, ZenzAdoptionResult::Action::kReject);
+      EXPECT_EQ(result.value, control.value);
+    }
+    std::cout << "RealYoiPhase=" << phase
+              << " registered=" << with_yoi
+              << " inflection_found=" << inflection_found
+              << " selected_yoi_spans=" << yoi_spans
+              << " exact_repro=" << exact_repro
+              << " already_correct=" << already_correct
+              << " baseline=" << baseline
+              << " control=" << control.reason
+              << " decision=" << result.reason << std::endl;
+  }
+}
+
+TEST_F(SessionTest, ZenzUserDictionaryRealEngineSelectedWord) {
+  auto engine = EngineFactory::Create().value();
+  ASSERT_TRUE(engine);
+  auto& dictionary = engine->GetModulesForTesting().GetUserDictionary();
+  dictionary.WaitForReloader();
+  user_dictionary::UserDictionaryStorage storage;
+  auto* registered = storage.add_dictionaries();
+  registered->set_id(1);
+  registered->set_name("Zenz integration");
+  auto* entry = registered->add_entries();
+  entry->set_key("ぬめほら");
+  entry->set_value("辞書語");
+  entry->set_pos(user_dictionary::UserDictionary::NOUN);
+  ASSERT_TRUE(dictionary.Load(storage));
+
+  Session session(*engine);
+  SessionTestPeer peer(session);
+  InitSessionToPrecomposition(&session);
+  config::Config config;
+  config::ConfigHandler::GetDefaultConfig(&config);
+  config.set_use_live_conversion(false);
+  config.set_use_auto_conversion(false);
+  config.set_use_direct_commit(false);
+  config.set_live_conversion_min_key_length(1);
+  config.set_use_zenz_live_correction(true);
+  config.set_use_zenz_feedback_reuse(false);
+  config.set_defer_live_conversion_display_until_zenz_result(false);
+  config.set_zenz_live_correction_min_key_length(100);
+  session.SetConfig(config);
+  const std::string reading = "ぬめほらのてんてきです";
+  commands::Command command;
+  InsertCharacterString(reading, std::string(reading.size(), 'a'), &session,
+                        &command);
+  ASSERT_EQ(session.context().composer().GetQueryForConversion(), reading);
+  command.Clear();
+  config.set_use_live_conversion(true);
+  session.SetConfig(config);
+  ASSERT_TRUE(peer.MaybeStartLiveConversion(&command));
+  ASSERT_EQ(peer.live_conversion_key_(), reading);
+  const auto& baseline = peer.live_conversion_value_();
+  std::cout << "RealSelectedWordBaseline=" << baseline << std::endl;
+  ASSERT_EQ(baseline.find("辞書語"), 0u);
+  std::vector<converter::UserDictionarySpan> selected;
+  ASSERT_TRUE(session.context().converter().GetSelectedUserDictionarySpans(&selected));
+  bool found = false;
+  for (const auto& node : selected) {
+    if (node.key == "ぬめほら" && node.value == "辞書語" &&
+        node.key_offset == 0 && node.value_offset == 0) {
+      found = true;
+    }
+  }
+  ASSERT_TRUE(found) << "Real selected node provenance missing";
+  const auto& spans = peer.live_conversion_protected_spans_();
+  size_t protected_count = 0;
+  for (const auto& span : spans) {
+    if (span.tier == ProtectedConversionSpan::Tier::kUserPreferred &&
+        span.key == "ぬめほら" && span.value == "辞書語") {
+      ++protected_count;
+      EXPECT_EQ(span.source_key_offset, 0u);
+      EXPECT_EQ(span.source_value_offset, 0u);
+      EXPECT_EQ(span.required_occurrences, 1u);
+    }
+  }
+  ASSERT_EQ(protected_count, 1u);
+  std::string corrected = baseline;
+  const size_t enemy = corrected.find("天敵");
+  const size_t drip = corrected.find("点滴");
+  if (enemy != std::string::npos) {
+    corrected.replace(enemy, std::string("天敵").size(), "点滴");
+  } else {
+    ASSERT_NE(drip, std::string::npos) << "Expected one of two homophones";
+    corrected.replace(drip, std::string("点滴").size(), "天敵");
+  }
+  ZenzAdoptionInput input;
+  input.key = reading;
+  input.mozc_value = baseline;
+  input.zenz_value = corrected;
+  input.protected_spans = spans;
+  for (const auto& segment : peer.live_conversion_preedit_output_().segment()) {
+    input.baseline_segments.push_back({segment.key(), segment.value()});
+  }
+  const auto allowed = ZenzAdoptionPolicy().Decide(input);
+  EXPECT_EQ(allowed.action, ZenzAdoptionResult::Action::kAcceptAsIs);
+  EXPECT_EQ(allowed.value, corrected);
+  std::string overwrite = corrected;
+  overwrite.replace(0, std::string("辞書語").size(), "辞書後");
+  input.zenz_value = overwrite;
+  const auto rejected = ZenzAdoptionPolicy().Decide(input);
+  EXPECT_EQ(rejected.action, ZenzAdoptionResult::Action::kReject);
+  EXPECT_EQ(rejected.value, baseline);
+  EXPECT_EQ(rejected.reason, "protected_user_dictionary_surface_not_preserved");
+  std::cout << "RealSelectedWordPreserve=" << allowed.reason
+            << " overwrite=" << rejected.reason << std::endl;
+}
+
+// Exercise the real Session span builder with fixed converter evidence.
+TEST_F(SessionTest, ZenzGeographicProtectionSwitch) {
+  struct Case {
+    const char* key;
+    const char* value;
+    bool geographic;
+    bool full_name;
+    bool user_dictionary;
+    bool expected_protection;
+  };
+  const Case cases[] = {
+      {"きょうと", "京都", true, false, false,
+       kProtectSystemGeographicNames},
+      {"やまぐちけん", "山口県", true, false, false,
+       kProtectSystemGeographicNames},
+      {"やまぐち", "山口", false, false, false, true},
+      {"みかみあい", "見上愛", false, true, false, true},
+      {"さとうしょうじ", "佐藤商事", false, false, false, true},
+      {"きょうと", "京都", false, false, true, true},
+  };
+  for (const Case& test_case : cases) {
+    SCOPED_TRACE(test_case.value);
+    MockEngine engine;
+    auto backend = std::make_shared<MockConverter>();
+    EXPECT_CALL(engine, CreateEngineConverter).WillRepeatedly([backend]() {
+      return std::make_unique<engine::EngineConverter>(backend);
+    });
+    Session session(engine);
+    SessionTestPeer peer(session);
+    InitSessionToPrecomposition(&session);
+    config::Config config;
+    config::ConfigHandler::GetDefaultConfig(&config);
+    config.set_use_live_conversion(false);
+    config.set_live_conversion_min_key_length(1);
+    config.set_use_zenz_live_correction(true);
+    config.set_use_zenz_feedback_reuse(false);
+    config.set_defer_live_conversion_display_until_zenz_result(false);
+    config.set_zenz_live_correction_min_key_length(100);
+    session.SetConfig(config);
+
+    const std::string reading = test_case.key;
+    const std::string value = test_case.value;
+    Segments segments;
+    Segment* segment = segments.add_segment();
+    segment->set_key(reading);
+    converter::Candidate* candidate = AddCandidate(reading, value, segment);
+    if (test_case.user_dictionary) {
+      candidate->attributes |= converter::Attribute::USER_DICTIONARY;
+      candidate->user_dictionary_spans.push_back(
+          {0, 0, reading, value, 10, 11});
+    } else {
+      candidate->proper_noun_spans.push_back(
+          {0, 0, reading, value, {reading}, test_case.full_name,
+           test_case.geographic});
+    }
+    commands::Command command;
+    InsertCharacterString(reading, std::string(reading.size(), 'a'), &session,
+                          &command);
+    ASSERT_EQ(session.context().composer().GetQueryForConversion(), reading);
+    ASSERT_EQ(session.context().state(), ImeContext::COMPOSITION);
+    command.Clear();
+    EXPECT_CALL(*backend, StartConversion(_, _))
+        .Times(1)
+        .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
+    config.set_use_live_conversion(true);
+    session.SetConfig(config);
+    ASSERT_TRUE(peer.MaybeStartLiveConversion(&command));
+    ASSERT_EQ(peer.live_conversion_key_(), reading);
+    ASSERT_EQ(peer.live_conversion_value_(), value);
+    const auto& spans = peer.live_conversion_protected_spans_();
+    ASSERT_EQ(spans.size(), test_case.expected_protection ? 1u : 0u);
+    if (test_case.expected_protection) {
+      EXPECT_EQ(spans.front().value, value);
+      EXPECT_EQ(spans.front().tier,
+                test_case.user_dictionary
+                    ? ProtectedConversionSpan::Tier::kUserPreferred
+                    : ProtectedConversionSpan::Tier::kSystemProperNoun);
+    }
+  }
+}
+
+TEST_F(SessionTest, ZenzUserDictionaryProtectionSources) {
+  class PrefixLookupConverter : public MockConverter {
+   public:
+    PrefixLookupConverter(std::string key, std::string value,
+                          bool explicit_registration)
+        : key_(std::move(key)), value_(std::move(value)),
+          explicit_registration_(explicit_registration) {}
+    void LookupUserDictionaryPrefixEntries(
+        absl::string_view key,
+        std::vector<UserDictionaryLookupResult>* results) const override {
+      results->clear();
+      if (!key_.empty() && key.starts_with(key_)) {
+        ++matching_suffix_queries;
+        results->push_back({key_, value_, explicit_registration_});
+      }
+    }
+    mutable int matching_suffix_queries = 0;
+
+   private:
+    const std::string key_;
+    const std::string value_;
+    const bool explicit_registration_;
+  };
+
+  struct Case {
+    const char* name;
+    std::vector<std::pair<std::string, std::string>> segments;
+    const char* corrected;
+    const char* lookup_key;
+    const char* lookup_value;
+    bool explicit_registration;
+    bool candidate_attribute;
+    bool selected_node;
+    const char* expected_span;
+    bool accept;
+    size_t expected_count = 1;
+  };
+  const Case cases[] = {
+      {"control", {{"かぜひかないように", "風惹かないように"}},
+       "風邪ひかないように", "", "", false, false, false, "", true},
+      {"unselected_inflection", {{"かぜひかないように", "風惹かないように"}},
+       "風邪ひかないように", "よう", "よう", false, false, false, "", true},
+      {"aligned_unselected_inflection",
+       {{"かぜひかない", "風惹かない"}, {"ように", "ように"}},
+       "風邪ひかないように", "よう", "よう", false, false, false, "", true},
+      {"attribute_only", {{"かぜひかないように", "風惹かないように"}},
+       "風邪ひかないように", "", "", false, true, false, "", true},
+      {"selected_inflection", {{"かぜひかないように", "風惹かないように"}},
+       "風邪ひかないように", "よう", "よう", false, true, true, "よう", true},
+      {"explicit_aligned_fallback",
+       {{"じしょごの", "辞書語の"}, {"てんてきです", "点滴です"}},
+       "辞書語の天敵です", "じしょご", "辞書語", true, false, false,
+       "辞書語", true},
+      {"explicit_aligned_fallback_rejects_overwrite",
+       {{"じしょごの", "辞書語の"}, {"てんてきです", "点滴です"}},
+       "辞書後の天敵です", "じしょご", "辞書語", true, false, false,
+       "辞書語", false},
+      {"explicit_unaligned_is_not_path",
+       {{"かぜひかないように", "風惹かないように"}},
+       "風邪ひかないように", "よう", "よう", true, false, false, "", true},
+      {"embedded_selected_node",
+       {{"かれはじしょごのてんてきです", "彼は辞書語の点滴です"}},
+       "彼は辞書語の天敵です", "じしょご", "辞書語", true, true, true,
+       "辞書語", true},
+      {"embedded_selected_node_rejects_overwrite",
+       {{"かれはじしょごのてんてきです", "彼は辞書語の点滴です"}},
+       "彼は辞書後の天敵です", "じしょご", "辞書語", true, true, true,
+       "辞書語", false},
+      // Only the first occurrence has selected-node evidence. The ordinary
+      // second occurrence is intentionally not protected by a substring count.
+      {"selected_first_not_second",
+       {{"じしょごとじしょご", "辞書語と辞書語"}},
+       "辞書語と辞書後", "じしょご", "辞書語", true, true, true,
+       "辞書語", true},
+      {"two_aligned_explicit_occurrences",
+       {{"じしょごと", "辞書語と"}, {"じしょごの", "辞書語の"},
+        {"てんてきです", "点滴です"}},
+       "辞書語と辞書語の天敵です", "じしょご", "辞書語", true, false,
+       false, "辞書語", true, 2},
+  };
+  for (const Case& test_case : cases) {
+    SCOPED_TRACE(test_case.name);
+    MockEngine engine;
+    auto backend = std::make_shared<PrefixLookupConverter>(
+        test_case.lookup_key, test_case.lookup_value,
+        test_case.explicit_registration);
+    EXPECT_CALL(engine, CreateEngineConverter).WillRepeatedly([backend]() {
+      return std::make_unique<engine::EngineConverter>(backend);
+    });
+    Session session(engine);
+    SessionTestPeer peer(session);
+    InitSessionToPrecomposition(&session);
+
+    config::Config config;
+    config::ConfigHandler::GetDefaultConfig(&config);
+    config.set_use_live_conversion(false);
+    config.set_live_conversion_min_key_length(1);
+    config.set_use_zenz_live_correction(true);
+    config.set_use_zenz_feedback_reuse(false);
+    config.set_defer_live_conversion_display_until_zenz_result(false);
+    config.set_zenz_live_correction_min_key_length(100);
+    session.SetConfig(config);
+
+    std::string reading;
+    std::string mozc_value;
+    Segments segments;
+    for (const auto& [key, value] : test_case.segments) {
+      reading.append(key);
+      mozc_value.append(value);
+      Segment* segment = segments.add_segment();
+      segment->set_key(key);
+      converter::Candidate* candidate = AddCandidate(key, value, segment);
+      if (test_case.candidate_attribute) {
+        candidate->attributes |= converter::Attribute::USER_DICTIONARY;
+      }
+      if (test_case.selected_node) {
+        const size_t key_offset = key.find(test_case.lookup_key);
+        const size_t value_offset = value.find(test_case.lookup_value);
+        ASSERT_NE(key_offset, std::string::npos);
+        ASSERT_NE(value_offset, std::string::npos);
+        candidate->user_dictionary_spans.push_back(
+            {key_offset, value_offset, test_case.lookup_key,
+             test_case.lookup_value, 10, 11});
+      }
+    }
+    commands::Command command;
+    InsertCharacterString(reading, std::string(reading.size(), 'a'), &session,
+                          &command);
+    ASSERT_EQ(session.context().composer().GetQueryForConversion(), reading);
+    ASSERT_EQ(session.context().state(), ImeContext::COMPOSITION);
+    command.Clear();
+    EXPECT_CALL(*backend, StartConversion(_, _))
+        .Times(1)
+        .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
+    config.set_use_live_conversion(true);
+    session.SetConfig(config);
+    ASSERT_TRUE(peer.MaybeStartLiveConversion(&command));
+    ASSERT_EQ(peer.live_conversion_key_(), reading);
+    ASSERT_EQ(peer.live_conversion_value_(), mozc_value);
+    if (*test_case.lookup_key != '\0') {
+      EXPECT_GT(backend->matching_suffix_queries, 0);
+    }
+    const auto& spans = peer.live_conversion_protected_spans_();
+    if (*test_case.expected_span == '\0') {
+      EXPECT_TRUE(spans.empty());
+    } else {
+      ASSERT_EQ(spans.size(), test_case.expected_count);
+      size_t next_key = 0;
+      size_t next_value = 0;
+      for (const auto& span : spans) {
+        EXPECT_EQ(span.tier, ProtectedConversionSpan::Tier::kUserPreferred);
+        EXPECT_EQ(span.key, test_case.lookup_key);
+        EXPECT_EQ(span.value, test_case.expected_span);
+        EXPECT_EQ(span.required_occurrences, 1u);
+        const size_t key_offset = reading.find(span.key, next_key);
+        const size_t value_offset = mozc_value.find(span.value, next_value);
+        ASSERT_NE(key_offset, std::string::npos);
+        ASSERT_NE(value_offset, std::string::npos);
+        EXPECT_EQ(span.source_key_offset, key_offset);
+        EXPECT_EQ(span.source_value_offset, value_offset);
+        next_key = key_offset + span.key.size();
+        next_value = value_offset + span.value.size();
+      }
+    }
+    ZenzAdoptionInput input;
+    input.key = reading;
+    input.mozc_value = mozc_value;
+    input.zenz_value = test_case.corrected;
+    input.protected_spans = spans;
+    for (const auto& [key, value] : test_case.segments) {
+      input.baseline_segments.push_back({key, value});
+    }
+    const auto decision = ZenzAdoptionPolicy().Decide(input);
+    EXPECT_EQ(decision.action, test_case.accept
+                                   ? ZenzAdoptionResult::Action::kAcceptAsIs
+                                   : ZenzAdoptionResult::Action::kReject);
+    EXPECT_EQ(decision.value,
+              test_case.accept ? test_case.corrected : mozc_value);
+    if (!test_case.accept) {
+      EXPECT_EQ(decision.reason,
+                "protected_user_dictionary_surface_not_preserved");
+    }
+    std::cout << "ZenzProtectionSourceCase=" << test_case.name
+              << " span_count=" << spans.size()
+              << " decision=" << decision.reason << std::endl;
+  }
 }
 
 // Verify that numbers created from kana readings do not become mandatory

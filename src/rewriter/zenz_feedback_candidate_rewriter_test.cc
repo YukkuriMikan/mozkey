@@ -4,6 +4,8 @@
 #include <string>
 #include <utility>
 
+#include "base/file/temp_dir.h"
+#include "base/system_util.h"
 #include "converter/attribute.h"
 #include "converter/candidate.h"
 #include "converter/segments.h"
@@ -11,93 +13,34 @@
 #include "request/conversion_request.h"
 #include "session/zenz_feedback_store.h"
 #include "testing/gunit.h"
-
-#if defined(_WIN32)
-#include <windows.h>
-#endif
+#include "testing/mozctest.h"
 
 namespace mozc {
 namespace {
 #if defined(_WIN32)
 
-std::wstring JoinPath(const std::wstring& lhs, const std::wstring& rhs) {
-  if (lhs.empty()) {
-    return rhs;
-  }
-  if (lhs.back() == L'\\') {
-    return lhs + rhs;
-  }
-  return lhs + L"\\" + rhs;
-}
-
-bool EnsureDirectory(const std::wstring& path) {
-  if (::CreateDirectoryW(path.c_str(), nullptr)) {
-    return true;
-  }
-  return ::GetLastError() == ERROR_ALREADY_EXISTS;
-}
-
+// Redirect the same profile API that ZenzFeedbackStore uses. Each test owns a
+// unique directory; restore the previous profile before deleting that directory.
 class ScopedUserProfileForZenzFeedbackCandidateRewriterTest {
  public:
-  ScopedUserProfileForZenzFeedbackCandidateRewriterTest() {
-    wchar_t old_profile[32767] = {};
-    const DWORD old_len =
-        ::GetEnvironmentVariableW(L"USERPROFILE", old_profile, 32767);
-    if (old_len > 0 && old_len < 32767) {
-      has_old_profile_ = true;
-      old_profile_.assign(old_profile, old_len);
-    }
-
-    wchar_t temp_path[MAX_PATH] = {};
-    const DWORD temp_len = ::GetTempPathW(MAX_PATH, temp_path);
-    if (temp_len == 0 || temp_len >= MAX_PATH) {
-      return;
-    }
-
-    profile_dir_ =
-        std::wstring(temp_path, temp_len) +
-        L"mozc_zenz_feedback_candidate_rewriter_test_" +
-        std::to_wstring(::GetCurrentProcessId()) + L"_" +
-        std::to_wstring(static_cast<unsigned long long>(::GetTickCount64()));
-
-    const std::wstring app_data_dir = JoinPath(profile_dir_, L"AppData");
-    const std::wstring local_low_dir = JoinPath(app_data_dir, L"LocalLow");
-
-    if (!EnsureDirectory(profile_dir_) ||
-        !EnsureDirectory(app_data_dir) ||
-        !EnsureDirectory(local_low_dir)) {
-      return;
-    }
-
-    ok_ = ::SetEnvironmentVariableW(L"USERPROFILE", profile_dir_.c_str());
+  ScopedUserProfileForZenzFeedbackCandidateRewriterTest()
+      : previous_(SystemUtil::GetUserProfileDirectory()),
+        profile_dir_(testing::MakeTempDirectoryOrDie()) {
+    SystemUtil::SetUserProfileDirectory(profile_dir_.path());
   }
 
   ~ScopedUserProfileForZenzFeedbackCandidateRewriterTest() {
-    if (has_old_profile_) {
-      ::SetEnvironmentVariableW(L"USERPROFILE", old_profile_.c_str());
-    } else {
-      ::SetEnvironmentVariableW(L"USERPROFILE", nullptr);
-    }
-
-    const std::wstring app_data_dir = JoinPath(profile_dir_, L"AppData");
-    const std::wstring local_low_dir = JoinPath(app_data_dir, L"LocalLow");
-    const std::wstring mozc_dir = JoinPath(local_low_dir, L"Mozc");
-    const std::wstring feedback_path = JoinPath(mozc_dir, L"zenz_feedback.tsv");
-
-    ::DeleteFileW(feedback_path.c_str());
-    ::RemoveDirectoryW(mozc_dir.c_str());
-    ::RemoveDirectoryW(local_low_dir.c_str());
-    ::RemoveDirectoryW(app_data_dir.c_str());
-    ::RemoveDirectoryW(profile_dir_.c_str());
+    SystemUtil::SetUserProfileDirectory(previous_);
   }
 
-  bool ok() const { return ok_; }
+  bool ok() const {
+    return !profile_dir_.path().empty() &&
+           SystemUtil::GetUserProfileDirectory() == profile_dir_.path();
+  }
 
  private:
-  bool ok_ = false;
-  bool has_old_profile_ = false;
-  std::wstring old_profile_;
-  std::wstring profile_dir_;
+  const std::string previous_;
+  const TempDirectory profile_dir_;
 };
 
 void AddSegment(absl::string_view key,
@@ -275,6 +218,37 @@ TEST(ZenzFeedbackCandidateRewriterTest,
 }
 
 TEST(ZenzFeedbackCandidateRewriterTest,
+     SyntheticCandidateDoesNotInheritUserDictionaryNodePath) {
+  ScopedUserProfileForZenzFeedbackCandidateRewriterTest profile;
+  ASSERT_TRUE(profile.ok());
+
+  session::ZenzFeedbackStore store;
+  store.RecordAccepted("かれはてんてきです", "japanese_only", "彼は天敵です");
+
+  Segments segments;
+  AddSegment("かれはてんてきです", "彼は点滴です", &segments);
+  converter::Candidate* base =
+      segments.mutable_conversion_segment(0)->mutable_candidate(0);
+  base->attributes |= converter::Attribute::USER_DICTIONARY;
+  // The unchanged prefix still matches both offsets in the synthetic value.
+  // Surface matching alone cannot establish a dictionary node path.
+  base->user_dictionary_spans.push_back({0, 0, "かれ", "彼", 10, 11});
+
+  const ConversionRequest request = CreateZenzFeedbackConversionRequest();
+  ZenzFeedbackCandidateRewriter rewriter;
+  ASSERT_TRUE(rewriter.Rewrite(request, &segments));
+
+  const Segment& segment = segments.conversion_segment(0);
+  ASSERT_EQ(segment.candidates_size(), 2);
+  EXPECT_EQ(segment.candidate(0).value, "彼は点滴です");
+  ASSERT_EQ(segment.candidate(0).user_dictionary_spans.size(), 1u);
+  EXPECT_EQ(segment.candidate(0).user_dictionary_spans[0].value, "彼");
+  EXPECT_EQ(segment.candidate(1).value, "彼は天敵です");
+  EXPECT_TRUE(segment.candidate(1).user_dictionary_spans.empty())
+      << "synthetic candidate must not inherit lattice provenance";
+}
+
+TEST(ZenzFeedbackCandidateRewriterTest,
      PromotesStrongFeedbackWhenAdjustedCostBecomesBest) {
   ScopedUserProfileForZenzFeedbackCandidateRewriterTest profile;
   ASSERT_TRUE(profile.ok());
@@ -349,6 +323,10 @@ TEST(ZenzFeedbackCandidateRewriterTest,
   existing->content_value = "彼は天敵です";
   existing->cost = 1600;
   existing->wcost = 1600;
+  existing->attributes |= converter::Attribute::USER_DICTIONARY;
+  existing->user_dictionary_spans.push_back(
+      {std::string("かれは").size(), std::string("彼は").size(),
+       "てんてき", "天敵", 10, 11});
 
   const ConversionRequest request = CreateZenzFeedbackConversionRequest();
 
@@ -361,6 +339,14 @@ TEST(ZenzFeedbackCandidateRewriterTest,
               converter::Attribute::BEST_CANDIDATE);
   EXPECT_EQ(segment->candidate(1).value, "彼は天敵です");
   EXPECT_EQ(segment->candidate(1).cost, 1100);
+  ASSERT_EQ(segment->candidate(1).user_dictionary_spans.size(), 1u);
+  const auto& span = segment->candidate(1).user_dictionary_spans[0];
+  EXPECT_EQ(span.key_offset, std::string("かれは").size());
+  EXPECT_EQ(span.value_offset, std::string("彼は").size());
+  EXPECT_EQ(span.key, "てんてき");
+  EXPECT_EQ(span.value, "天敵");
+  EXPECT_EQ(span.lid, 10);
+  EXPECT_EQ(span.rid, 11);
   EXPECT_TRUE(segment->candidate(1).attributes & converter::Attribute::RERANKED);
   EXPECT_TRUE(segment->candidate(1).attributes &
               converter::Attribute::USER_SEGMENT_HISTORY_REWRITER);
@@ -1408,7 +1394,7 @@ TEST(ZenzFeedbackCandidateRewriterTest,
 #else  // defined(_WIN32)
 
 TEST(ZenzFeedbackCandidateRewriterTest, SkippedOnNonWindows) {
-  GTEST_SKIP() << "Zenz feedback candidate rewriter uses LocalLow on Windows.";
+  GTEST_SKIP() << "This test suite is currently enabled only on Windows.";
 }
 
 #endif  // defined(_WIN32)

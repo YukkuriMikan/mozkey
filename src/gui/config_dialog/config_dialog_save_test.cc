@@ -39,11 +39,17 @@ class ConfigDialogSaveTest : public testing::TestWithTempUserProfile,
       *result = stored_;
       return true;
     });
-    ON_CALL(*mock, SetConfig).WillByDefault([this](const config::Config& edit) {
-      stored_ = edit;
-      stored_.mutable_general_config()->set_last_modified_time(++writes_);
-      return true;
-    });
+    ON_CALL(*mock, CompareAndSetConfig).WillByDefault(
+        [this](const config::Config& expected, const config::Config& edit,
+               config::Config* committed) {
+          if (expected.SerializeAsString() != stored_.SerializeAsString()) {
+            return commands::Output::CONFIG_UPDATE_CONFLICT;
+          }
+          stored_ = edit;
+          stored_.mutable_general_config()->set_last_modified_time(++writes_);
+          *committed = stored_;
+          return commands::Output::CONFIG_UPDATE_SUCCESS;
+        });
     return mock;
   }
 

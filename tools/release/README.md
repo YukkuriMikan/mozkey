@@ -3,10 +3,10 @@
 Build the MSI using the [Windows x64 instructions](../../docs/build_mozc_in_windows.md).
 Run these checks in PowerShell from the repository root. Set `$version` to the
 public version in `src/version.bzl`. The source identity check uses the current
-commit, the YmKey origin and a clean tracked working tree.
+commit, the YukkuriMikan/mozkey origin and a clean tracked working tree.
 
 ```powershell
-$version = '1.1.11'
+$version = '1.2.0'
 $revision = git rev-parse HEAD
 python -B tools/release/verify_source_contract.py --version $version --expected-sha $revision
 python -B -m unittest discover -s tools/release/tests -v

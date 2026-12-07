@@ -108,8 +108,10 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
 
  private:
   friend class ConfigDialogSaveTest;
+  bool SaveConfig(config::Config& config);
   bool GetConfig(config::Config *config);
-  bool SaveConfig(const config::Config &config);
+  commands::Output::ConfigUpdateResult SetConfig(
+      const config::Config& config, config::Config* committed);
   void ConvertToProto(config::Config *config) const;
   void InitializeRendererAppearanceControls();
   void UpdateConversionStatusPreview();
@@ -119,7 +121,6 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   void ConvertFromProto(const config::Config &config);
   bool Update();
   void Reload();
-  void LoadConfig(const config::Config &config);
   void UpdateDependentControls();
   void RecordCurrentStateAsApplied();
   bool IsModified() const;
@@ -137,9 +138,10 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   std::string roman_table_preset_id_;
   void RefreshRomanPresetUi();
   void SelectRomanPreset(int index);
-  // Only server reads establish the baseline for detecting external changes.
-  std::optional<std::string> saved_config_bytes_;
-  // Working copy, including settings edited by the preset dialogs.
+  // Only populated by a successful GET_CONFIG or conditional save response.
+  // Never modified by editors, defaults, or UI conversion.
+  std::optional<config::Config> server_config_snapshot_;
+  // Editable base, including fields not represented by GUI controls.
   config::Config base_config_;
   config::Config last_applied_config_;
   bool initial_ime_hot_key_disabled_;
